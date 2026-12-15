@@ -65,7 +65,7 @@
 
   /* ---------- derived stats ---------- */
   const C = t => BR.CLASSES[t.cls] || BR.CLASSES.fighter;
-  BR.lvl = t => Math.max(1, Math.min(20, t.level | 0 || 1));
+  BR.lvl = t => (t && t.cls === 'classless' && BR.CL && BR.CL.curLv) ? BR.CL.curLv : Math.max(1, Math.min(20, t.level | 0 || 1));
   BR.ab = t => {
     if (t.kind !== 'pc' || t.sys !== 'bf') return t.ab | 0;
     const c = C(t), l = BR.lvl(t);
@@ -97,7 +97,7 @@
   };
   const hasC = (t, n) => (t.conds || []).some(c => c.n === n), cv = (t, n) => ((t.conds || []).find(c => c.n === n) || {}).v || 1;
   BR.acMods = t => (hasC(t, 'Blinded') ? -4 : 0) + (hasC(t, 'Charging') ? -2 : 0) + (hasC(t, 'Diseased') ? -2 : 0);
-  BR.weight = t => (t.items || []).reduce((a, i) => a + (+i.wt || 0) * ((i.qty | 0) || 1) * (i.kind === 'armor' && t.race === 'halfling' ? 0.25 : 1), 0) + (t.gold | 0) / 20;
+  BR.weight = t => (t.items || []).reduce((a, i) => a + (+i.wt || 0) * ((i.qty | 0) || 1) * (i.kind === 'armor' && t.race === 'halfling' ? 0.25 : 1), 0) + (BR.house.classless ? 0 : (t.gold | 0) / 20); // Trails & Tales: money weighs nothing and takes no space
   const CAP = { 3: [25, 60, 20, 40], 5: [35, 90, 30, 60], 8: [50, 120, 40, 80], 12: [60, 150, 50, 100], 15: [65, 165, 55, 110], 17: [70, 180, 60, 120], 18: [80, 195, 65, 130] };
   BR.capacity = t => { const s = t.abil.str; const k = [3, 5, 8, 12, 15, 17, 18].find(x => s <= x) || 18; const r = CAP[k]; return t.race === 'halfling' ? { light: r[2], heavy: r[3] } : { light: r[0], heavy: r[1] }; };
   BR.speedOf = t => {
@@ -109,7 +109,7 @@
     const heavy = w > cap.light;
     return [[40, 30], [30, 20], [20, 10]][kind][heavy ? 1 : 0];
   };
-  BR.refresh = t => { if (t.kind === 'pc' && t.sys === 'bf') { t.ac = BR.acOf(t); t.speed = BR.speedOf(t); } return t; };
+  BR.refresh = t => { if (t.kind === 'pc' && t.sys === 'bf') { BR.invFix(t); t.ac = BR.acOf(t); t.speed = BR.speedOf(t); if (t.cls === 'classless' && BR.CL) BR.CL.fix(t); } return t; };
   BR.slots = t => {
     const c = C(t); if (!c.caster) return [0, 0, 0, 0, 0, 0];
     return SLOTS[c.caster][BR.lvl(t) - 1].slice();
@@ -132,6 +132,409 @@
   /* ---------- saves, initiative, morale ---------- */
   BR.SAVE_ADJ = { poison: 'con', charm: 'wis', illusion: 'int', dodge: 'dex' };
   // house rule: three saves, each with two abilities (the better bonus counts); targets are the averages of the book saves they replace
+
+  /* ---------- house rules: classless play (skills, three pools) ----------
+     No classes or levels: you are your skills and your gear. Every skill has a rank 0-6; a roll is d20 + rank + ability modifier,
+     untrained (rank 0) rolls with disadvantage and only penalties count. Pools: Might = STR+DEX, Mettle = CON+CHA (it is the
+     character's hit points), Mental = INT+WIS. Skills used well get marked; at a long rest roll d6 per mark, over the rank = +1. */
+  BR.CLASSES.classless = { n: 'Adventurer', parts: ['f'], hd: 6, after9: 1, prime: 'str', ab: 'f', armor: 'any', shield: true, weap: 'any', note: 'No class (Trails & Tales): what you can do comes from your skills, and what you wear and carry.' };
+  const CL = BR.CL = {};
+  CL.RANKS = ['Untrained', 'Novice', 'Apprentice', 'Journeyman', 'Adept', 'Expert', 'Master'];
+  const best = (a, b) => t => Math.max(BR.mod(t.abil[a] | 0), BR.mod(t.abil[b] | 0));
+  CL.SKILLS = [
+    ['Weapons', [['blades', 'Blades', 'str'], ['axes', 'Axes & Hammers', 'str'], ['spears', 'Spears & Polearms', 'str'], ['bows', 'Bows & Crossbows', 'dex'], ['thrown', 'Thrown', 'dex'], ['unarmed', 'Unarmed & Wrestling', 'str']]],
+    ['Defense', [['dodge', 'Dodge', 'dex'], ['parry', 'Parry', 'str/dex'], ['block', 'Block', 'str'], ['light', 'Light Armor', null], ['heavy', 'Heavy Armor', null]]],
+    ['Saves', [['evade', 'Reflex (Might save)', 'str/dex'], ['endure', 'Resilience (Mettle save)', 'con/cha'], ['resolve', 'Resolve (Mental save)', 'int/wis']]],
+    ['Magic', [['destruction', 'Destruction', 'int'], ['restoration', 'Restoration', 'wis'], ['alteration', 'Alteration', 'int'], ['illusion', 'Illusion & Mind', 'int'], ['conjuration', 'Conjuration', 'int'], ['divination', 'Divination', 'wis']]],
+    ['Getting around', [['athletics', 'Athletics', 'str'], ['stealth', 'Stealth', 'dex'], ['survival', 'Survival', 'wis'], ['perception', 'Perception', 'wis']]],
+    ['Hands and tools', [['locks', 'Locks & Traps', 'dex'], ['sleight', 'Sleight of Hand', 'dex'], ['repair', 'Repair', 'int'], ['healing', 'Healing', 'wis'], ['crafting', 'Crafting', 'int']]],
+    ['People and knowledge', [['persuasion', 'Persuasion', 'cha'], ['intimidation', 'Intimidation', 'cha'], ['lore', 'Lore', 'int']]]
+  ];
+  CL.BY = {}; CL.SKILLS.forEach(([g, L]) => L.forEach(([k, n, ab]) => { CL.BY[k] = { k, n, ab, g }; }));
+  // what each skill does at the table, in a line (shown when hovering over its name, or tapping it on a phone)
+  CL.DESC = {
+    blades: 'Attack with daggers, swords and scimitars. Long blades help you parry; daggers and short swords hit hard on someone who doesn\'t see you coming.',
+    axes: 'Attack with axes, maces, hammers, clubs and mauls. Axes chew through shields; blunt weapons wear down armor twice as fast.',
+    spears: 'Attack with spears, pole arms and staffs. Two-handed spears and pole arms reach an extra square; a staff helps you parry.',
+    bows: 'Shoot bows and crossbows. Your Dexterity adds to the roll.',
+    thrown: 'Throw daggers, axes, spears and darts, or use a sling.',
+    unarmed: 'Punch, grab, pin and wrestle. A good hit can hold a foe in place until they break free.',
+    dodge: 'Defend by getting out of the way. +2 more in light or no armor. No gear takes wear.',
+    parry: 'Defend by knocking the blow aside with your weapon. The weapon soaks some damage first.',
+    block: 'Defend with a shield (+1). The shield soaks some damage first.',
+    light: 'Wearing leather and other light armor well: at higher ranks your armor soaks more.',
+    heavy: 'Wearing chain and plate well: higher ranks soak more, let you keep your dodge bonus, and ease spellcasting in armor.',
+    evade: 'Your Might save: jump clear of a breath weapon, a falling block, a pit opening under you.',
+    endure: 'Your Mettle save: shrug off poison, disease, paralysis and turning to stone.',
+    resolve: 'Your Mental save: resist charms, fear, sleep and illusions.',
+    destruction: 'Magic that hurts: Magic Missile, Fireball, Lightning Bolt. Casting costs Mental.',
+    restoration: 'Magic that heals and protects: Cure Wounds, Bless, Remove Fear, Protection from Evil.',
+    alteration: 'Magic that changes things: Light, Shield, Knock, Levitate, Fly, Haste.',
+    illusion: 'Magic of the mind and senses: Sleep, Charm, Invisibility, Bound Illusion.',
+    conjuration: 'Magic that calls things up: Bound Weapon, Bound Companion, Web, raising the dead.',
+    divination: 'Magic that finds things out: Detect Magic, Find Traps, Locate Object, Clairvoyance.',
+    athletics: 'Climb, swim, jump, run, force a stuck door, hold on when something tries to throw you.',
+    stealth: 'Move quietly, hide, sneak up on someone or past a guard.',
+    survival: 'Track, forage, find water and shelter, and not get lost in the wilds.',
+    perception: 'Spot hidden things: traps, secret doors, ambushes, lies on a face, a sound in the dark.',
+    locks: 'Pick locks, find and disarm traps.',
+    sleight: 'Pick pockets, palm things, plant an object, cut a purse without being noticed.',
+    repair: 'Fix cracked shields, notched weapons and dented armor; restore gear wear.',
+    healing: 'First aid: bind wounds and restore a little Mettle, once per wound; stop bleeding.',
+    crafting: 'Make and mend things: arrows, tools, traps, simple gear.',
+    persuasion: 'Talk people round: haggle, ask a favor, calm a crowd, bluff.',
+    intimidation: 'Scare people into backing down, talking, or running away.',
+    lore: 'Know things: monsters, history, magic, legends. Also how you learn new spells.'
+  };
+  CL.MAGIC = ['destruction', 'restoration', 'alteration', 'illusion', 'conjuration', 'divination'];
+  CL.RACE_SKILL = { dwarf: 'endure', elf: 'perception', halfling: 'stealth', human: null }; // humans pick any one
+  CL.START_RANKS = 10; CL.START_MAX = 2;
+  CL.SCHOOL_NAME = { destruction: 'Destruction', restoration: 'Restoration', alteration: 'Alteration', illusion: 'Illusion & Mind', conjuration: 'Conjuration', divination: 'Divination' };
+  const MAP = {
+Destruction:['Magic Missile','Fireball','Lightning Bolt','Ice Storm','Cloudkill','Wall of Fire','Disintegrate','Death Spell','Blade Barrier','Spiritual Hammer'],
+Restoration:['Cure Light Wounds','Cure Serious Wounds','Cure Blindness','Cure Disease','Neutralize Poison','Heal','Regenerate','Restoration','Raise Dead','Remove Curse','Remove Fear','Bless','Protection from Evil',"Protection from Evil 10' Radius",'Dispel Evil','Purify Food and Water','Resist Cold','Resist Fire','Create Food','Create Water'],
+Alteration:['Light','Continual Light','Shield','Hold Portal','Wizard Lock','Knock','Levitate','Fly','Haste','Water Breathing','Darkvision','Floating Disc','Protection from Normal Missiles','Passwall','Wall of Stone','Wall of Iron','Lower Water','Polymorph Self','Polymorph Other','Massmorph','Flesh to Stone','Growth of Plants','Growth of Animals','Telekinesis','Dimension Door','Teleport','Word of Recall','Striking','Animate Objects','Anti-Magic Shell','Dispel Magic'],
+'Illusion & Mind':['Charm Person','Charm Monster','Charm Animal','Sleep','Hold Person','Hold Monster','Confusion','Feeblemind','Geas','Quest','Phantasmal Force','Hallucinatory Terrain','Invisibility',"Invisibility 10' Radius",'Mirror Image','Ventriloquism','Magic Mouth','Projected Image',"Silence 15' Radius",'Magic Jar','Mind Reading'],
+Conjuration:['Conjure Elemental','Invisible Stalker','Animate Dead','Speak with Dead','Reincarnate','Web','Insect Plague','Sticks to Snakes'],
+Divination:['Detect Magic','Detect Evil','Detect Invisible','Read Magic','Read Languages','Locate Object','Find Traps','Find the Path','Clairvoyance','Wizard Eye','Commune','True Seeing','Speak with Animals','Speak with Plants','Speak with Monsters']};
+  CL.SCHOOLS = { destruction: MAP.Destruction, restoration: MAP.Restoration, alteration: MAP.Alteration, illusion: MAP['Illusion & Mind'], conjuration: MAP.Conjuration, divination: MAP.Divination };
+  CL.NEW_SPELLS = { 'Bound Weapon': ['conjuration', 1], 'Bound Companion': ['conjuration', 1], 'Bound Illusion': ['illusion', 1] };
+  CL.schoolOf = n => CL.NEW_SPELLS[n] ? CL.NEW_SPELLS[n][0] : Object.keys(CL.SCHOOLS).find(k => CL.SCHOOLS[k].includes(n)) || null;
+  CL.levelOf = n => { if (CL.NEW_SPELLS[n]) return CL.NEW_SPELLS[n][1]; const sp = (D.spells || []).find(x => x.n === n); return sp ? Math.min(...Object.values(sp.cls)) : 1; };
+  CL.firstSpells = k => (CL.SCHOOLS[k] || []).filter(n => CL.levelOf(n) === 1).concat(Object.keys(CL.NEW_SPELLS).filter(n => CL.NEW_SPELLS[n][0] === k));
+  CL.on = t => t && t.cls === 'classless';
+  CL.rank = (t, k) => Math.max(0, Math.min(6, ((t.cl || {}).sk || {})[k] | 0));
+  CL.abMod = (t, ab) => { if (!ab) return 0; if (ab.includes('/')) { const [a, b] = ab.split('/'); return best(a, b)(t); } return BR.mod(t.abil[ab] | 0); };
+  CL.max = t => ({ might: (t.abil.str | 0) + (t.abil.dex | 0), mettle: (t.abil.con | 0) + (t.abil.cha | 0), mental: (t.abil.int | 0) + (t.abil.wis | 0) });
+  // make sure a classless character's numbers hang together: Mettle is its hit points
+  CL.fix = t => {
+    if (!CL.on(t)) return t; const c = t.cl = t.cl || {}; c.sk = c.sk || {}; c.mk = c.mk || {}; const M = CL.max(t);
+    c.might = c.might == null ? M.might : Math.min(M.might, c.might); c.mental = c.mental == null ? M.mental : Math.min(M.mental, c.mental);
+    t.maxHp = M.mettle; if (t.hp == null || t.hp > M.mettle) t.hp = Math.min(t.hp == null ? M.mettle : t.hp, M.mettle);
+    t.level = 1; t.xp = 0;
+    if (t.spells && t.spells.book) { const have = (t.spells.prep || []).map(p => p.n).join('|'), want = t.spells.book.join('|'); if (have !== want) t.spells.prep = t.spells.book.map(n => ({ n, lv: CL.levelOf(n) })); }
+    return t;
+  };
+  // a skill roll: d20 + rank + modifier; untrained = disadvantage, and only a penalty counts
+  CL.roll = (t, k, bonus) => {
+    const s = CL.BY[k], r = CL.rank(t, k), m = CL.abMod(t, s.ab), extra = bonus | 0;
+    const a = Math.floor(Math.random() * 20) + 1, b = Math.floor(Math.random() * 20) + 1, die = r ? a : Math.min(a, b);
+    const add = r ? r + m + extra : Math.min(0, m) + Math.min(0, extra), total = die + add;
+    return { die, dice: r ? [a] : [a, b], add, total, rank: r, text: (r ? 'd20 ' + die : '2d20 low ' + a + '/' + b + ' → ' + die) + (add ? ' ' + BR.sg(add) : '') + ' = ' + total + (r ? '' : ' (untrained)') };
+  };
+  // long rest: d6 for each marked skill, over the rank and it goes up; every 5 ranks gained gives an ability point
+  CL.longRest = t => {
+    const c = t.cl, out = [];
+    Object.keys(c.mk || {}).forEach(k => { if (!c.mk[k]) return; const r = CL.rank(t, k), d = Math.floor(Math.random() * 6) + 1;
+      if (r < 6 && d > r) { c.sk[k] = r + 1; c.gain = (c.gain | 0) + 1; if (c.gain % 5 === 0) c.abPts = (c.abPts | 0) + 1; out.push(CL.BY[k].n + ': d6 ' + d + ' > ' + r + ', now ' + CL.RANKS[r + 1] + ' (' + (r + 1) + ')'); }
+      else out.push(CL.BY[k].n + ': d6 ' + d + (r >= 6 ? ' (already a Master)' : ', not this time')); });
+    Object.keys(c.mk || {}).forEach(k => { c.mk[k] = false; }); /* set false, not removed: saved changes merge into what's there */ const M = CL.max(t); c.might = M.might; c.mental = M.mental; t.hp = M.mettle; return out;
+  };
+  CL.shortRest = t => { const c = t.cl, M = CL.max(t); c.might = M.might; c.mental = Math.min(M.mental, (c.mental | 0) + Math.ceil(M.mental / 2)); };
+  // gear wear per fight (house rules section 7)
+  CL.wearOf = (t, i) => { const n = (i.base || i.n || '').toLowerCase();
+    if (i.kind === 'armor') { if (i.ak === 'shield') return 4; const base = /plate/.test(n) ? 6 : /chain/.test(n) ? 4 : 2, sk = /plate|chain/.test(n) ? 'heavy' : 'light', r = CL.rank(t, sk); return base + (r >= 6 ? 2 : r >= 3 ? 1 : 0) + (i.plus | 0); }
+    if (i.kind === 'weapon') { if (/bow|sling|crossbow/.test(n)) return 0; return /dagger/.test(n) ? 1 : /axe|mace|hammer|maul|club|cudgel/.test(n) ? 3 : 2; }
+    return 0; };
+
+  /* ---------- house rules: classless combat (opposed rolls, fixed damage, gear wear, pools) ---------- */
+  // base damage = the average of the book's dice, rounded down (1d6 → 3, 2d6 → 7, 1d8+1 → 5)
+  CL.base = expr => { const m = /^(\d*)d(\d+)\s*([+-]\s*\d+)?$/.exec(String(expr || '').replace(/\s/g, '')); if (!m) { const n = parseInt(expr, 10); return isNaN(n) ? 1 : Math.max(0, n); } const k = +(m[1] || 1), d = +m[2], b = +(m[3] || 0); return Math.max(1, Math.floor(k * (d + 1) / 2 + b)); };
+  CL.step = m => m <= 0 ? 0 : m <= 5 ? 1 : m <= 10 ? 2 : m <= 15 ? 3 : 4;
+  // which skill a weapon uses
+  CL.wskill = (w, mode) => { const n = ((w.base || '') + ' ' + (w.n || '')).toLowerCase();
+    if (w.bound) return 'conjuration';
+    if (w.unarmed || /punch|fist|unarmed/.test(n)) return 'unarmed';
+    if (/bow|crossbow/.test(n)) return 'bows';
+    if (/sling|dart/.test(n) || mode === 'throw') return 'thrown';
+    if (/spear|pole|lance|quarterstaff|halberd|pike/.test(n)) return 'spears';
+    if (/axe|mace|hammer|maul|club|cudgel|flail|walking staff|morning/.test(n)) return 'axes';
+    return 'blades'; };
+  CL.trait = w => { const n = ((w.base || '') + ' ' + (w.n || '')).toLowerCase();
+    return { blunt: /mace|hammer|maul|club|cudgel|walking staff/.test(n), hook: /axe/.test(n), quick: /dagger|shortsword|short sword/.test(n), guard: /longsword|long sword|scimitar|quarterstaff/.test(n) }; };
+  CL.isCl = t => t && t.cls === 'classless';
+  CL.SKILL_WORD = { blades: 'Blades', axes: 'Axes & Hammers', spears: 'Spears & Polearms', bows: 'Bows & Crossbows', thrown: 'Thrown', unarmed: 'Unarmed & Wrestling' };
+  CL.wpnTxt = w => { const n = ((w.base || '') + ' ' + (w.n || '')).toLowerCase(), tr = CL.trait(w), d = BR.weaponDef(w.base || w.n) || w, bits = [];
+    bits.push('base ' + CL.base(d.dmg || w.dmg)); bits.push(CL.SKILL_WORD[CL.wskill(w)] || '');
+    if (tr.quick) bits.push('quick'); if (tr.guard) bits.push('guard +1 parry'); if (tr.blunt) bits.push('blunt'); if (tr.hook) bits.push('hooks shields');
+    if (/two-handed|great axe|maul|pole ?arm|halberd/.test(n) || (d.two && !/bow/.test(n))) bits.push('two hands'); if (/two-handed sword/.test(n)) bits.push('sweep');
+    if (/pole ?arm|halberd|pike/.test(n) || /^spear/.test(n.trim())) bits.push('reach' + (/spear/.test(n) ? ' in two hands' : ''));
+    if (d.thrown && !d.bow) bits.push('can be thrown'); if (/crossbow/.test(n)) bits.push('reload takes an action');
+    return bits.filter(Boolean).join(' · '); };
+  CL.armorTxt = (t, a) => a.ak === 'shield' ? 'Block +1 · soaks 4 a fight' : 'soaks ' + CL.wearOf(t || {}, Object.assign({ kind: 'armor' }, a)) + ' a fight · ' + (/plate|chain|banded|splint|scale/i.test(a.n || '') ? 'heavy' : 'light') + (/plate/i.test(a.n || '') ? ' · casting −4' : /chain|banded|splint|scale/i.test(a.n || '') ? ' · casting −2' : '');
+  // equipped gear and what it soaks per fight
+  CL.gear = t => { const it = (t.items || []).filter(i => !i.off && !i.broken), sh = it.find(i => i.kind === 'armor' && i.ak === 'shield'), ar = it.find(i => i.kind === 'armor' && i.ak !== 'shield'),
+    wp = it.filter(i => i.kind === 'weapon' && !i.bound).map(i => Object.assign({ it: i }, BR.weaponDef(i.base || i.n) || {})).filter(w => !/bow|crossbow|sling/.test((w.n || '').toLowerCase()))[0];
+    return { sh, ar, wp: wp ? wp.it : null }; };
+  CL.wearLeft = (t, i) => { if (!i) return 0; const c = t.cl = t.cl || {}; c.wear = c.wear || {}; const full = Math.max(0, CL.wearOf(t, i) - (i.crack | 0)); return c.wear[i.id] == null ? full : Math.min(full, c.wear[i.id]); };
+  CL.armorKind = t => { const g = CL.gear(t); if (!g.ar) return 'none'; const n = (g.ar.base || g.ar.n || '').toLowerCase(); return /plate|chain|banded|splint|scale/.test(n) ? 'heavy' : 'light'; };
+  // the defender's roll. Players defend with their chosen way (dodge, parry or block); monsters have a fixed defense
+  CL.defense = (t, missile) => {
+    const out = { total: 0, die: null, text: '', stance: null };
+    if (hasC(t, 'Asleep') || hasC(t, 'Paralyzed') || hasC(t, 'Unconscious') || hasC(t, 'Held')) { out.total = 0; out.text = t.name + ' can\'t defend'; return out; }
+    if (!CL.isCl(t)) { const f = 10 + (t.kind === 'pc' ? BR.ab(t) : (t.ab | 0)) - (hasC(t, 'Off Balance') ? 2 : 0) - (hasC(t, 'Prone') ? 2 : 0); out.total = f; out.text = t.name + '\'s defense ' + f + (hasC(t, 'Off Balance') ? ' (off balance −2)' : '') + (hasC(t, 'Prone') ? ' (prone −2)' : ''); return out; }
+    const g = CL.gear(t); let st = (t.cl && t.cl.def) || 'auto';
+    if (st === 'block' && !g.sh) st = 'auto'; if (st === 'parry' && (!g.wp || missile)) st = 'auto';
+    if (hasC(t, 'Spent')) st = 'dodge';
+    if (st === 'auto') st = g.sh ? 'block' : (!missile && g.wp && CL.rank(t, 'parry') > CL.rank(t, 'dodge')) ? 'parry' : 'dodge';
+    const r = CL.rank(t, st), heavyOk = CL.armorKind(t) !== 'heavy' || CL.rank(t, 'heavy') >= 4;
+    let mod = st === 'dodge' ? BR.mod(t.abil.dex) : st === 'block' ? BR.mod(t.abil.str) : Math.max(BR.mod(t.abil.str), BR.mod(t.abil.dex)), extra = 0; const bits = [];
+    if (st === 'dodge' && heavyOk) { extra += 2; bits.push('light on feet +2'); }
+    if (st === 'block') { extra += 1; bits.push('shield +1'); }
+    if (st === 'parry' && g.wp && CL.trait(g.wp).guard) { extra += 1; bits.push('guard +1'); }
+    if (hasC(t, 'Off Balance')) { extra -= 2; bits.push('off balance −2'); }
+    const a = Math.floor(Math.random() * 20) + 1, b = Math.floor(Math.random() * 20) + 1, die = r ? a : Math.min(a, b);
+    const add = r ? r + mod + extra : Math.min(0, mod) + Math.min(0, extra);
+    out.die = die; out.total = die + add; out.stance = st;
+    out.text = t.name + ' ' + { dodge: 'dodges', parry: 'parries', block: 'blocks' }[st] + ': ' + (r ? 'd20 ' + die : '2d20 low ' + a + '/' + b + ' → ' + die + ' (untrained)') + (add ? ' ' + BR.sg(add) : '') + (bits.length ? ' (' + bits.join(', ') + ')' : '') + ' = ' + out.total;
+    return out;
+  };
+  // damage soaked by gear before it reaches Mettle; blunt weapons wear armor twice as fast, axes shields
+  CL.soak = (t, dmg, stance, tr, lines) => {
+    if (!CL.isCl(t)) { const c = t.cl = t.cl || {}; const full = Math.max(0, (t.ac | 0) - 11); if (c.mw == null) c.mw = full; if (!c.mw || dmg <= 0) return dmg;
+      const cost = tr.blunt ? 2 : 1, take = Math.min(dmg, Math.floor(c.mw / cost)); c.mw -= take * cost; if (take) lines.push(t.name + '\'s hide and armor soak ' + take + (c.mw ? '' : ' (worn through)')); return dmg - take; }
+    const g = CL.gear(t), order = []; if (stance === 'block' && g.sh) order.push([g.sh, tr.hook ? 2 : 1, 'shield']); if (stance === 'parry' && g.wp) order.push([g.wp, 1, 'weapon']); if (g.ar) order.push([g.ar, tr.blunt ? 2 : 1, 'armor']);
+    const c = t.cl = t.cl || {}; c.wear = c.wear || {};
+    order.forEach(([i, cost, what]) => { if (dmg <= 0) return; const left = CL.wearLeft(t, i); const take = Math.min(dmg, Math.floor(left / cost)); if (!take) return; c.wear[i.id] = left - take * cost; dmg -= take; lines.push(i.n + ' takes ' + take + (cost > 1 ? ' (×2 wear)' : '') + (c.wear[i.id] ? ', ' + c.wear[i.id] + ' wear left' : ', worn through for this fight')); });
+    return dmg;
+  };
+
+  // saves are skills: Reflex (Might), Resilience (Mettle), Resolve (Mental); d20 + rank + the better of the two abilities, against the danger's number
+  CL.SAVE_KEYS = ['evade', 'endure', 'resolve']; CL.DANGER = 13;
+  CL.save = (t, j, adj, dn) => {
+    const k = CL.SAVE_KEYS[j], name = ['Reflex', 'Resilience', 'Resolve'][j], target = dn || CL.castDN || CL.DANGER; let a = adj | 0; const bits = [];
+    if (hasC(t, 'Protected')) a += 2; if (hasC(t, 'Diseased')) a -= 2; if (hasC(t, 'Cursed')) a -= 4;
+    let die, txt, total;
+    if (t.cls === 'classless' && CL.rank(t, k)) { const r = CL.roll(t, k, a); die = r.die; total = r.total; txt = r.text; }
+    else if (t.cls === 'classless') { const m = CL.abMod(t, CL.BY[k].ab); die = Math.floor(Math.random() * 20) + 1; total = die + m + a; txt = 'd20 ' + die + (m + a ? ' ' + BR.sg(m + a) : '') + ' = ' + total + ' (no rank, but anyone can try to save)'; }
+    else { const rk = t.kind === 'pc' ? BR.ab(t) : (t.ab | 0); die = Math.floor(Math.random() * 20) + 1; total = die + rk + a; txt = 'd20 ' + die + ' ' + BR.sg(rk + a) + ' = ' + total; }
+    const ok = die === 20 ? true : die === 1 ? false : total >= target;
+    if (ok && t.cls === 'classless') { t.cl = t.cl || {}; t.cl.mk = t.cl.mk || {}; t.cl.mk[k] = true; }
+    return { ok, r: die, tgt: target, text: name + ': ' + txt + ' vs ' + target + (ok ? ' ✓' + (t.cls === 'classless' ? ' (marked)' : '') : ' ✗') };
+  };
+  // a pool reaching 0
+  CL.drop = (t, pool, lines) => { lines = lines || []; const c = t.cl || {};
+    if (pool === 'might' && !(c.might | 0) && !hasC(t, 'Spent')) { (t.conds = t.conds || []).push({ n: 'Spent', v: 2 }); lines.push(t.name + ' is spent (Might 0): no attacks until the end of their next turn.'); }
+    if (pool === 'mental' && !(c.mental | 0) && !hasC(t, 'Dazed')) { const n = Math.floor(Math.random() * 4) + 1; (t.conds = t.conds || []).push({ n: 'Dazed', v: n + 1 }); lines.push(t.name + ' is dazed (Mental 0) for ' + n + ' round' + (n > 1 ? 's' : '') + ': can defend, but no actions or spells.'); }
+    return lines; };
+
+  /* ---------- house rules: classless magic ---------- */
+  CL.COMPANIONS = [[1, ['Dog (Normal)', 'Owl', 'Badger', 'Skeleton']], [2, ['Wolf, Normal', 'Eagle', 'Horse, Riding', 'Snake, Giant', 'Zombie']], [3, ['Boar', 'Horse, War', 'Wolf, Worg', 'Spider, Giant Black Widow']], [4, ['Bear, Black', 'Eagle, Giant', 'Ape, Gorilla', 'Spider, Giant Tarantula']]];
+  CL.ILLUSIONS = [[1, 'Figure', 'One person-sized figure or object (yourself, a guard, a crate, a barking dog)'], [2, 'Large figure', 'Something horse-sized, or up to 3 people'], [3, 'Group', 'A large creature, or a group of up to 6'], [4, 'Scene', 'A crowd, a building front, a collapsed tunnel, a wall of fire that doesn\'t burn']];
+  // how the damage and healing spells work here (rank = the caster's school rank)
+  CL.SPELL_HERE = {
+    'Magic Missile': '4 damage per missile, never misses, no save. 1 missile; 2 at rank 3; 3 at rank 5.',
+    'Spiritual Hammer': 'A floating hammer attacks each round with your casting roll: base damage 3, +1 at rank 3 and at rank 5.',
+    'Fireball': '4 damage per rank to everyone in the area. A Reflex save against your casting roll halves it.',
+    'Lightning Bolt': '4 damage per rank to everyone in the line. A Reflex save against your casting roll halves it.',
+    'Ice Storm': '12 + rank damage to everyone in the area. Reflex halves.',
+    'Wall of Fire': 'Walking through: 7 + rank. Standing within 10 ft: 5 a round; within 20 ft: 2 a round.',
+    'Cloudkill': 'Creatures of 5 Hit Dice or less: Resilience save or fall dead. Others take 3 a round while inside; Resilience halves.',
+    'Blade Barrier': 'Walking through: 4 per rank (most 24). Reflex halves.',
+    'Death Spell': 'Kills up to 3d12 Hit Dice of creatures within 30 ft, weakest first. Resilience saves.',
+    'Disintegrate': 'Resilience save or be destroyed; on a successful save, take 2 per rank.',
+    'Insect Plague': 'One swarm per 2 ranks (most 6).',
+    'Sleep': 'Creatures with total Hit Dice up to 4 + 2 × rank fall asleep. Resolve saves.',
+    'Cure Light Wounds': 'Restore 4 + rank Mettle. The reverse does the same as damage; Resilience halves.',
+    'Cure Serious Wounds': 'Restore 7 + 2 × rank Mettle. The reverse likewise.',
+    'Striking': 'One weapon does +3 damage for the spell\'s duration, and counts as magic.' };
+  // the book's words, put in Trails & Tales terms
+  CL.spellText = (n, txt) => { const dest = CL.schoolOf(n) === 'destruction';
+    return String(txt || '').replace(/\b(?:a |an )?(?:saving throw|save)s? (?:vs\.?|against) (Death Ray|Poison|Paralysis|Petrification|Petrify|Dragon Breath|Magic Wands?|Spells?)\b/g, (m, k) => (/^(a|an) /.test(m) ? 'a ' : '') + (/Death|Poison|Paraly|Petrif/.test(k) ? 'Resilience' : /Dragon|Wand/.test(k) ? 'Reflex' : dest ? 'Reflex' : 'Resolve') + ' save')
+      .replace(/\bhit points?\b/gi, 'Mettle').replace(/\bArmor Class\b/g, 'defense'); };
+  CL.NEW_TEXT = {
+    'Bound Weapon': 'A glowing weapon of your choice appears in your hand for 2 rounds per rank. Base damage 4, it never takes wear, and you attack with your Conjuration rank instead of a weapon skill.',
+    'Bound Companion': 'Call a creature from your list to fight or work beside you: 5 rounds per rank in a fight, 10 minutes per rank outside one. Spell level = its Hit Dice, no more than your Conjuration rank. One at a time.',
+    'Bound Illusion': 'Make a figure, creature or object that isn\'t there, up to 100 ft per rank away. You move it and speak through it while you concentrate, up to 10 minutes per rank. It can\'t hurt anyone; anyone who touches or attacks it sees through it.'
+  };
+  CL.NOTE = { 'Magic Missile': '4 damage per missile, never misses; 1 missile, 2 at rank 3, 3 at rank 5.', 'Fireball': '4 damage per rank to everyone in the area; Reflex against the casting roll halves it. Goes past armor.', 'Lightning Bolt': '4 damage per rank to everyone in the line; Reflex against the casting roll halves it. Goes past armor.', 'Ice Storm': '12 + rank damage in the area; Reflex halves it.', 'Cure Light Wounds': 'Restores 4 + rank Mettle.', 'Cure Serious Wounds': 'Restores 7 + 2 × rank Mettle.' };
+  CL.schoolAb = k => k === 'restoration' || k === 'divination' ? 'wis' : 'int';
+  // armor gets in the way of casting: chain −2, plate −4, a shield −1; Heavy Armor rank 5+ halves the armor part
+  CL.armorPen = t => { const g = CL.gear(t); let a = 0; if (g.ar) { const n = (g.ar.base || g.ar.n || '').toLowerCase(); a = /plate/.test(n) ? 4 : /chain|banded|splint|scale/.test(n) ? 2 : 0; if (a && CL.rank(t, 'heavy') >= 5) a = Math.floor(a / 2); } return a + (g.sh ? 1 : 0); };
+  // casting: easy spells (rank ≥ 2 × level) always work; with no pressure (outside a fight) the odds of working double
+  CL.castRoll = (t, name, level, calm) => {
+    const k = CL.schoolOf(name) || 'destruction', r = CL.rank(t, k), m = BR.mod(t.abil[CL.schoolAb(k)] | 0), pen = CL.armorPen(t), target = 10 + 2 * level;
+    if (r && r >= 2 * level) return { k, rank: r, die: 20, total: Math.max(target, 10 + r + m - pen), target, ok: true, miscast: false, easy: true, text: 'easy for ' + CL.SCHOOL_NAME[k] + ' ' + r + ' (rank at least twice the spell\'s level): it simply works' };
+    const a = Math.floor(Math.random() * 20) + 1, b = Math.floor(Math.random() * 20) + 1, die = r ? a : Math.min(a, b);
+    const add = r ? r + m - pen : Math.min(0, m) - pen, total = die + add;
+    let need = Math.max(2, Math.min(21, target - add)), calmTxt = '';
+    if (calm) { const faces = Math.max(0, 21 - need), dbl = Math.min(20, 2 * Math.max(1, faces)); const n2 = 21 - dbl; calmTxt = ' · no pressure, double the chance: ' + (n2 <= 1 ? 'it can\'t fail' : 'needs ' + n2 + '+ on the die instead of ' + Math.min(20, need) + '+'); need = n2; }
+    const ok = die === 20 ? true : calm ? die >= need : die === 1 ? false : total >= target, miscast = die === 1 && !calm;
+    const bits = [CL.SCHOOL_NAME[k] + ' ' + r]; if (m) bits.push(CL.schoolAb(k).toUpperCase() + ' ' + BR.sg(m)); if (pen) bits.push('armor −' + pen);
+    return { k, rank: r, die, total: calm && ok ? Math.max(total, target) : total, target, ok, miscast, text: (r ? 'd20 ' + die : '2d20 low ' + a + '/' + b + ' → ' + die + ' (untrained)') + ' (' + bits.join(', ') + ') = ' + total + ' vs ' + target + calmTxt + (ok ? ' ✓' : ' ✗') + (die === 20 ? ' (natural 20)' : die === 1 ? ' (natural 1)' : '') };
+  };
+
+  CL.MISCAST = ['The magic snaps back: the caster takes 1d4 Mettle damage', 'A flash and a bang: everyone within 10 ft is startled (no reactions this round)', 'The caster is dazed for 1 round', 'Wild light: the area glows for 1d6 rounds', 'The spell goes off on the nearest other creature instead (DM\'s call what that means)', 'Nothing happens, but it costs double Mental'];
+  CL.curLv = 0; CL.castDN = 0;
+  // book spells with numbers re-set for the pools (rank = school rank)
+  CL.fx = (n, rank, base) => {
+    rank = Math.max(1, rank | 0); const o = Object.assign({}, base || BR.FX[n] || {});
+    if (n === 'Cure Light Wounds') return Object.assign(o, { heal: String(4 + rank), rev: { touchAtk: true, dmg: String(4 + rank) } });
+    if (n === 'Cure Serious Wounds') return Object.assign(o, { heal: String(7 + 2 * rank), perLvl: 0, rev: { touchAtk: true, dmg: String(7 + 2 * rank), perLvl: 0 } });
+    if (n === 'Magic Missile') return Object.assign(o, { missiles: true, mmN: rank >= 5 ? 3 : rank >= 3 ? 2 : 1, mmDmg: 4 });
+    if (n === 'Fireball' || n === 'Lightning Bolt') return Object.assign(o, { area: String(4 * rank), save: 10 });
+    if (n === 'Ice Storm') return Object.assign(o, { area: String(12 + rank), save: 10 });
+    if (n === 'Bound Weapon') return { bound: 'weapon', t: 'self' };
+    if (n === 'Bound Companion') return { bound: 'companion', t: 'self' };
+    if (n === 'Bound Illusion') return { bound: 'illusion', t: 'self' };
+    return BR.FX[n] ? o : null;
+  };
+  // monsters can't drop a claw: their own fumbles
+  CL.MFUMBLE = ['overreaches: −2 on its defense until its next turn', 'stumbles and falls prone', 'lashes out at the nearest creature of its own side instead: base damage', 'hesitates: it loses its next attack', 'gets in its own way, and nothing else happens', 'swings wide: the target may push it back 5 ft']; 
+  CL.FUMBLE = ['Hits an ally beside them (or the nearest one in the line of fire): base damage', 'Hurts themselves: base damage', 'Weapon stuck: the next action frees it, or leave it', 'Weapon caught by the opponent: a Strength roll against them to pull it free, or let go', 'Weapon flies 1d4 squares in a random direction', 'Off balance: −2 on defense until their next turn'];
+  CL.attack = (att, w, tgt, o) => {
+    o = o || {}; att = clone(att); tgt = clone(tgt);
+    const missile = o.mode === 'missile' || o.mode === 'throw', clA = CL.isCl(att), tr = CL.trait(w), lines = [], parts = [];
+    let bonus = 0, a1 = Math.floor(Math.random() * 20) + 1, a2 = Math.floor(Math.random() * 20) + 1, die = a1, untrained = false;
+    if (clA) { const sk = CL.wskill(w, o.mode), r = CL.rank(att, sk), m = missile && o.mode !== 'throw' ? BR.mod(att.abil.dex) : o.mode === 'throw' ? BR.mod(att.abil.dex) : BR.mod(att.abil.str);
+      if (r) { bonus += r + m; parts.push(CL.BY[sk].n + ' ' + r + (m ? ', ' + (missile ? 'DEX ' : 'STR ') + BR.sg(m) : '')); } else { untrained = true; die = Math.min(a1, a2); bonus += Math.min(0, m); parts.push('untrained ' + CL.BY[sk].n + ' (2d20 low ' + a1 + '/' + a2 + ')' + (m < 0 ? ' STR/DEX ' + m : '')); } }
+    else { bonus += BR.ab(att); parts.push('attack ' + BR.sg(BR.ab(att))); }
+    const sit = [];
+    if (missile && o.band && o.band.m) sit.push([o.band.dis ? -8 : o.band.m, o.band.n + ' range']);
+    if (missile && o.band && o.band.dis && !untrained) { const x = Math.floor(Math.random() * 20) + 1; parts.push('a long shot: 2d20 low ' + die + '/' + x); die = Math.min(die, x); }
+    if (missile && o.engaged) sit.push([-5, 'engaged']);
+    if (w.plus) sit.push([w.plus, 'magic']);
+    if (o.sneak) sit.push([4 + (tr.quick ? 2 : 0), 'sneak attack' + (tr.quick ? ', quick blade' : '')]); else if (o.behind) sit.push([2, 'from behind']);
+    if (o.charge) sit.push([2, 'charge']);
+    if (hasC(att, 'Blessed')) sit.push([cv(att, 'Blessed'), 'bless']); if (hasC(att, 'Bane')) sit.push([-cv(att, 'Bane'), 'bane']);
+    if (hasC(att, 'Blinded')) sit.push([-4, 'blinded']); if (hasC(tgt, 'Invisible') && !hasC(att, 'See Invisible') && !hasC(att, 'True Seeing')) sit.push([-4, 'invisible target']);
+    if (tr.quick && !o.sneak && (hasC(tgt, 'Held') || hasC(tgt, 'Prone') || hasC(tgt, 'Surprised'))) sit.push([2, 'quick blade']);
+    if (o.adj) sit.push([o.adj, 'other']);
+    sit.forEach(([v, n]) => { if (untrained && v > 0) return; bonus += v; parts.push(n + ' ' + BR.sg(v)); });
+    if (missile && o.band && o.band.short) { const shortL = [att.name + '\'s ' + w.n.toLowerCase() + ' falls well short: ' + tgt.name + ' is far beyond anything it can reach.']; if (BR.CL && BR.CL.isCl(att) && att.cl) { att.cl.might = Math.max(0, (att.cl.might | 0) - 1); shortL.push(att.name + ' loses 1 Might (' + att.cl.might + ' left)'); } return { att, tgt, hit: false, dmg: 0, head: att.name + ' → ' + tgt.name + ' · ' + w.n + ': falls short', lines: shortL, roll: 0 }; }
+    if (tgt.illusion) { tgt.dead = true; tgt.hp = 0; lines.push(att.name + '\'s ' + w.n + ' passes straight through ' + tgt.name + ': it was an illusion, and it fades!'); return { att, tgt, hit: false, dmg: 0, head: att.name + ' → ' + tgt.name + ': an illusion!', lines, roll: a1 }; }
+    const atkTot = die + bonus, def = CL.defense(tgt, missile), dd = def.die, margin = atkTot - def.total;
+    lines.push(att.name + ' attacks: ' + (untrained ? '' : 'd20 ' + die + ' ') + '(' + parts.join(', ') + ') = ' + atkTot + (die === 20 ? ' (natural 20!)' : die === 1 ? ' (natural 1)' : ''));
+    lines.push(def.text || (tgt.name + ' defense ' + def.total));
+    let hit, dmg = 0, base = CL.base(w.two_dmg && o.twoHand ? w.two_dmg : w.dmg), strB = clA && (!missile || o.mode === 'throw') ? BR.mod(att.abil.str) : 0; base = Math.max(1, base + strB + (w.plus | 0) + (hasC(att, 'Striking') ? 3 : 0));
+    const crackGear = () => { if (!CL.isCl(tgt) || !def.stance) return; const g = CL.gear(tgt), i = def.stance === 'block' ? g.sh : def.stance === 'parry' ? g.wp : g.ar; if (!i) return; const it = (tgt.items || []).find(x => x.id === i.id); it.crack = (it.crack | 0) + 1;
+      if (CL.wearOf(tgt, it) - it.crack <= 0) { it.broken = true; it.off = true; it.n = it.n + ' (broken)'; lines.push('💥 ' + tgt.name + '\'s ' + i.n + ' breaks!'); } else lines.push('The blow cracks ' + tgt.name + '\'s ' + i.n + ': 1 less wear until it\'s repaired.'); };
+    if (die === 1) { hit = false; }
+    else if (dd === 20 && die !== 20) { hit = false; }
+    else if (die === 20 && dd === 20) { hit = true; dmg = base; lines.push('Both natural 20s: base damage only.'); }
+    else if (die === 20) { hit = true; const st = margin > 0 ? CL.step(margin) : 0; dmg = 2 * base + 2 * st; lines.push('Natural 20: double damage (' + base + ' × 2' + (st ? ' + step ' + st + ' × 2' : '') + ')'); crackGear(); }
+    else if (margin >= 0) { hit = true; dmg = base + CL.step(margin); }
+    else if (dd === 1) { hit = true; dmg = base; lines.push(tgt.name + ' stumbles (natural 1): the blow lands anyway'); }
+    else hit = false;
+    if (hit && !(die === 20) && !(dd === 1 && margin < 0)) lines.push('Damage ' + base + (CL.step(margin) ? ' + ' + CL.step(margin) + ' (won by ' + margin + ')' : margin === 0 ? ' (a tie)' : '') + ' = ' + dmg);
+    // what else happens around the blow
+    if (hit && margin >= 0 && margin <= 5 && die !== 20) lines.push('A narrow hit: ' + att.name + ' may push ' + tgt.name + ' back 5 ft.');
+    if (dd === 1) { if (!hasC(tgt, 'Off Balance')) (tgt.conds = tgt.conds || []).push({ n: 'Off Balance' }); }
+    if (!hit && dd === 20 && die !== 1) { lines.push(tgt.name + ' rolls a natural 20 and turns the blow aside!' + (!missile ? ' Counter: ' + att.name + ' takes base damage.' : ' They may slip away a square.'));
+      if (!missile && CL.isCl(tgt)) { const g = CL.gear(tgt), tw = g.wp ? Object.assign({}, BR.weaponDef(g.wp.base || g.wp.n) || {}, g.wp) : { dmg: '1d3' }; let cd = Math.max(1, CL.base(tw.dmg) + BR.mod(tgt.abil.str) + (tw.plus | 0)); cd = CL.soak(att, cd, null, CL.trait(tw), lines); if (cd > 0) BR.damage(att, cd, lines); } }
+    if (!hit && margin <= -6 && die !== 1 && dd !== 20) { lines.push(att.name + ' is thrown off balance (−2 on their next defense).'); if (!hasC(att, 'Off Balance')) (att.conds = att.conds || []).push({ n: 'Off Balance' }); }
+    if (!hit && clA) { const cost = die === 1 ? Math.max(1, CL.step(-margin)) : CL.step(-margin); if (cost) { att.cl.might = Math.max(0, (att.cl.might | 0) - cost); lines.push(att.name + ' loses ' + cost + ' Might (' + att.cl.might + ' left)' + (att.cl.might ? '' : ': spent! No attacks until the end of their next turn')); if (!att.cl.might) CL.drop(att, 'might', []); } }
+    if (die === 1 && clA) { const f = Math.floor(Math.random() * 6); lines.push('Fumble! d6 ' + (f + 1) + ': ' + CL.FUMBLE[f] + (f < 2 ? ' (' + base + ')' : '') + '.'); if (f === 1) BR.damage(att, base, lines); if (f === 5 && !hasC(att, 'Off Balance')) (att.conds = att.conds || []).push({ n: 'Off Balance' }); }
+    else if (die === 1) { const f = Math.floor(Math.random() * 6); lines.push('Fumble! d6 ' + (f + 1) + ': ' + att.name + ' ' + CL.MFUMBLE[f] + (f === 2 ? ' (' + base + ')' : '') + '.');
+      if (f === 0 && !hasC(att, 'Off Balance')) (att.conds = att.conds || []).push({ n: 'Off Balance' }); if (f === 1 && !hasC(att, 'Prone')) (att.conds = att.conds || []).push({ n: 'Prone' }); if (f === 3) (att.conds = att.conds || []).push({ n: 'Hesitating', v: 2 }); }
+    if (hit && dmg > 0) {
+      if (tgt.magicOnly && !w.plus && !w.natural) { lines.push(tgt.name + ' can only be harmed by magic weapons: no effect.'); dmg = 0; }
+      else if (tgt.silverOnly && !w.plus && !w.silver && !w.natural) { lines.push(tgt.name + ' can only be harmed by silver or magic weapons: no effect.'); dmg = 0; }
+      if (dmg) { const left = CL.soak(tgt, dmg, def.stance, tr, lines); if (left > 0) { BR.damage(tgt, left, lines, { sub: o.sub || w.sub }); } else lines.push('The gear takes it all.'); dmg = left; }
+    }
+    // a defense used up the Off Balance penalty
+    if (dd != null || !CL.isCl(tgt)) tgt.conds = (tgt.conds || []).filter(c => !(c.n === 'Off Balance' && dd !== 1));
+    const head = att.name + ' → ' + tgt.name + ' · ' + w.n + ': ' + (hit ? (dmg ? 'hit for ' + dmg : 'hit, soaked') : 'miss');
+    return { att, tgt, hit, dmg, head, lines, roll: die, stance: def.stance, soaked: hit && !dmg, push: hit && !missile && margin >= 0 && margin <= 5 && die !== 20 && !tgt.dead };
+  };
+  // a monster on a classless table: Mettle = Hit Dice × 6, natural wear from its armor, defense 10 + attack bonus
+  // a monster's Trails & Tales numbers, from the book entry or a token: Mettle, fixed defense, natural wear, base damage per attack
+  CL.monInfo = m => { const hd = Math.max(.5, +m.hd || 1), hds = m.hds || (m.mi != null && window.BFD && BFD.monsters[m.mi] ? BFD.monsters[m.mi].hds : ''), bonus = (/^[\d.\/]+\s*([+-]\s*\d+)/.exec(String(hds || '')) || [])[1];
+    const ab = (m.ab | 0), atk = (m.atk || m.attacks || []).map(a => ({ n: a.n, cnt: a.cnt || 1, base: CL.base(a.dmg), note: a.note || '' }));
+    return { hd, mettle: Math.max(2, Math.round(hd * 6) + (bonus ? parseInt(String(bonus).replace(/\s/g, ''), 10) : 0)), def: 10 + ab, wear: Math.max(0, (m.ac | 0) - 11), ab, atk }; };
+  CL.atkTxt = I => I.atk.map(a => (a.cnt > 1 ? a.cnt + ' × ' : '') + a.n + ' ' + a.base + (a.note ? ' (' + a.note + ')' : '')).join(', ') || 'none';
+  CL.monster = t => { if (!t || t.kind === 'pc' || (t.cl && t.cl.conv)) return t;
+    const m = CL.monInfo(t).mettle; t.cl = { conv: true, hp0: t.maxHp, mw: Math.max(0, (t.ac | 0) - 11) }; t.maxHp = m; t.hp = t.dead ? 0 : Math.min(m, Math.max(1, Math.round((t.hp | 0) / Math.max(1, t.cl.hp0) * m))); return t; };
+
+  /* ---------- the paper doll: where each item is worn or carried ---------- */
+  BR.SLOTS = ['head', 'neck', 'armor', 'cloak', 'back', 'gloves', 'main', 'off', 'ranged', 'ammo', 'belt', 'boots', 'ring1', 'ring2', 'hook1', 'hook2', 'hook3', 'hook4'];
+  BR.SLOT_NAME = { head: 'Head', neck: 'Neck', armor: 'Armor', cloak: 'Cloak', back: 'Pack', gloves: 'Gloves', main: 'Main hand', off: 'Off hand', ranged: 'Ranged', ammo: 'Ammo', belt: 'Belt', boots: 'Boots', hook1: 'Belt hook', hook2: 'Belt hook', hook3: 'Belt hook', hook4: 'Belt hook', ring1: 'Ring', ring2: 'Ring', ready1: 'Ready 1', ready2: 'Ready 2' };
+  BR.SLOT_TIP = { head: 'Headgear: helmets, hats, hoods, caps, veils, circlets and crowns', neck: 'Neck: amulets, necklaces, pendants and medallions', armor: 'Body armor: leather, chain mail, plate and the like', cloak: 'Cloak: cloaks, capes and mantles', back: 'Pack: a backpack, satchel, frame pack or sack', gloves: 'Hands: gloves, gauntlets and bracers',
+    main: 'Main hand: a weapon', off: 'Off hand: a shield, or a second one-handed weapon', ranged: 'Ranged: bows, crossbows and slings', ammo: 'Ammo: arrows, bolts, sling stones and bullets (or a quiver)', belt: 'Belt: a magic belt or girdle', boots: 'Feet: boots, shoes, sandals and slippers', ring: 'Ring: one ring per hand',
+    hook: 'Belt hook: one small or medium thing, like a dagger, sword, sling, quiver, waterskin, lantern, torch, potion, scroll or pouch. Quick to grab in a fight.' };
+  BR.slotTip = sl => BR.SLOT_TIP[sl.replace(/2$/, '').replace(/^(ring|hook)\d$/, '$1')] || '';
+  BR.isBowItem = i => { const d = BR.weaponDef(i.base || i.n) || {}; return !!d.bow; };
+  BR.slotKind = i => { if (!i) return null; const n = ((i.base || '') + ' ' + (i.n || '')).toLowerCase();
+    if (i.kind === 'armor') return i.ak === 'shield' ? 'shield' : 'armor';
+    if (i.kind === 'weapon') return BR.isBowItem(i) ? 'ranged' : 'weapon';
+    if (i.kind === 'ammo') return 'ammo';
+    if (BR.packOf(i)) return 'back';
+    if (/\bpouch\b/.test(n)) return 'pouch';
+    if (/\b(helm|helmet|hat|cap|hood|circlet|crown|coif)\b/.test(n)) return 'head';
+    if (/\b(amulet|necklace|pendant|periapt|medallion|torc|scarab)\b/.test(n)) return 'neck';
+    if (/\b(cloak|cape|mantle)\b/.test(n)) return 'cloak';
+    if (/\b(gloves?|gauntlets?|bracers?)\b/.test(n)) return 'gloves';
+    if (/\b(belt|girdle|sash)\b/.test(n)) return 'belt';
+    if (/\b(boots|shoes|slippers|sandals)\b/.test(n)) return 'boots';
+    if (/\bring\b/.test(n)) return 'ring';
+    return 'gear'; };
+  // can this item go in that slot? (s2: the second weapon set's hands)
+  BR.fits = (i, slot) => { const k = BR.slotKind(i), base = slot.replace(/2$/, '');
+    if (/^hook/.test(slot)) { const z = BR.sizeOf(i); if (k === 'pouch' || k === 'ammo') return true; if (k === 'weapon') return z <= 4 && !/two-handed|great axe|maul|pole ?arm|quarterstaff/i.test(i.n || ''); if (k === 'ranged') return /sling/i.test(i.n || ''); return k === 'gear' && z <= 3; }
+    if (base === 'main') return k === 'weapon';
+    if (base === 'off') return k === 'shield' || k === 'weapon';
+    if (base === 'ranged') return k === 'ranged';
+    if (slot === 'ammo') return k === 'ammo' || /\b(quiver|bolt case|sling bullets?|stones)\b/i.test(i.n || '');
+    if (/^ring/.test(slot)) return k === 'ring';
+    return k === slot; };
+  BR.handSlots = t => (t.wset | 0) === 2 ? ['main2', 'off2', 'ranged2'] : ['main', 'off', 'ranged'];
+  // worn and wielded items are the ones the rules use; everything else is in the pack
+  BR.invSync = t => { const hs = BR.handSlots(t);
+    (t.items || []).forEach(i => { const k = BR.slotKind(i);
+      if (k === 'armor') i.off = i.slot !== 'armor';
+      else if (k === 'shield') i.off = !hs.includes(i.slot);
+      else if (k === 'weapon' || k === 'ranged') { if (!i.bound) i.off = !hs.includes(i.slot); } }); return t; };
+  BR.invFix = t => { if (!t || t.kind !== 'pc' || t.sys !== 'bf') return t;
+    if (t.inv) { const pk = (t.items || []).find(i => !i.slot && !i.strap && !i.inPouch && BR.slotKind(i) === 'back'); if (pk && !(t.items || []).some(i => i.slot === 'back')) pk.slot = 'back';
+      if ((t.inv | 0) < 4) { const am = (t.items || []).find(i => !i.slot && !i.strap && !i.inPouch && i.kind === 'ammo'); if (am && !(t.items || []).some(i => i.slot === 'ammo')) am.slot = 'ammo'; }
+      if ((t.inv | 0) < 3) { (t.items || []).forEach(i => { if (i.slot === 'ready1') i.slot = 'hook1'; else if (i.slot === 'ready2') i.slot = 'hook2'; else if (i.slot === 'belt' && /pouch/i.test(i.n || '')) i.slot = (t.items.some(o => o.slot === 'hook3') ? 'hook4' : 'hook3'); }); } t.inv = 4; }
+    if (t.inv) return BR.invSync(t);
+    const it = t.items || [], take = (slot, f) => { if (it.some(i => i.slot === slot)) return; const i = it.find(x => !x.slot && f(x)); if (i) i.slot = slot; };
+    take('armor', i => BR.slotKind(i) === 'armor' && !i.off); take('off', i => BR.slotKind(i) === 'shield' && !i.off);
+    take('main', i => BR.slotKind(i) === 'weapon'); take('ranged', i => BR.slotKind(i) === 'ranged');
+    if (!it.some(i => i.slot === 'off')) take('off', i => BR.slotKind(i) === 'weapon' && /dagger|hand axe|club/i.test(i.n || ''));
+    ['head', 'neck', 'cloak', 'gloves', 'belt', 'boots', 'back'].forEach(sl => take(sl, i => BR.slotKind(i) === sl));
+    take('ring1', i => BR.slotKind(i) === 'ring'); take('ring2', i => BR.slotKind(i) === 'ring');
+    take('ammo', i => i.kind === 'ammo');
+    take('hook1', i => !!i.potion || /potion|scroll/i.test(i.n || '')); take('hook2', i => !!i.potion || /potion|scroll/i.test(i.n || ''));
+    t.wset = 1; t.inv = 4; return BR.invSync(t); };
+
+  /* ---------- packs: how much fits inside, and what can be strapped outside ---------- */
+  BR.PACKS = [ // [match, name, space inside, straps]
+    [/pack,? small|small pack|satchel/i, 'Small pack', 12, 8],
+    [/pack,? large|large pack|frame pack/i, 'Large pack', 36, 8],
+    [/^(?!saddle).*\b(backpack|pack)\b/i, 'Backpack', 24, 8],
+    [/sack, large|large sack/i, 'Large sack', 20, 0],
+    [/sack, small|small sack/i, 'Small sack', 8, 0]];
+  BR.packOf = i => i ? (BR.PACKS.find(p => p[0].test(i.n || '')) || null) : null;
+  // how much room an item takes inside a pack (a potion is 1)
+  BR.sizeOf = i => { if (!i) return 0; if (i.size != null) return +i.size; const n = ((i.base || '') + ' ' + (i.n || '')).toLowerCase(), q = Math.max(1, i.qty | 0);
+    if (i.kind === 'armor') return i.ak === 'shield' ? 6 : /plate/.test(n) ? 18 : /chain|banded|splint|scale/.test(n) ? 12 : 8;
+    if (i.kind === 'weapon') { if (/pole ?arm|quarterstaff|lance|pike|halberd|ladder/.test(n)) return 8; if (/two-handed|great axe|maul|crossbow|longbow/.test(n)) return 6; if (/shortbow|battle axe|longsword|scimitar|mace|warhammer|spear/.test(n)) return 4; if (/dagger|sling|dart/.test(n)) return /sling/.test(n) ? 1 : 2; return 3; }
+    if (i.kind === 'ammo') return Math.max(1, Math.ceil(q / 10));
+    if (BR.packOf(i)) return 2;
+    const T = [[/\bcoins?\b|gold pieces|silver pieces|copper pieces|platinum pieces/, 0], [/candles?, 12/, 1], [/\bring\b|earring|gem|jewel|pearl|key\b|needle|whistle|quill knife|quill|paper|chalk|die\b|dice/, 0.01], [/candle|holy symbol|amulet|pendant|necklace/, 0.1], [/scroll(?! case)|mirror|ink|whetstone|tinderbox|flint|deck of cards/, 0.5], [/potion|vial|holy water|oil|bottle|padlock/, 1], [/rations?.*week/, 7], [/rations?/, 1], [/torch/, 3], [/waterskin|wineskin/, 2],
+      [/rope.*silk/, 3], [/rope/, 5], [/grappling/, 3], [/spikes/, 2], [/lantern/, 3], [/manacles/, 2], [/spellbook|book/, 3], [/map or scroll case|case/, 2], [/blanket|bedroll/, 4], [/tent, small/, 8], [/tent/, 20],
+      [/pole|ladder/, 30], [/cloak|clothing|outfit|robe/, 3], [/thieves'? (picks|tools)/, 2], [/belt pouch|pouch/, 1], [/quiver|bolt case/, 2], [/saddle/, 12], [/bit and bridle|horseshoes/, 4]];
+    const hit = T.find(([re]) => re.test(n)); if (hit) return Math.round(hit[1] * ((i.kind === 'gear' && q > 1 && hit[1] <= 2) ? q : 1) * 100) / 100;
+    return Math.max(1, Math.round(i.wt || 1)); };
+  // these can ride on the outside of a pack: a rope, a bedroll, a lantern, a weapon, a shield
+  // sizes written the friendly way: ¼, ½, 1½
+  BR.sizeTxt = v => { v = +v || 0; if (v > 0 && v < 0.05) return 'tiny'; v = Math.round(v * 10) / 10; const w = Math.floor(v + 1e-9), f = Math.round((v - w) * 100) / 100, fr = f === 0.25 ? '¼' : f === 0.5 ? '½' : f === 0.75 ? '¾' : f ? null : ''; if (fr === null) return String(Math.round(v * 10) / 10); return (w || !fr ? String(w) : '') + fr; };
+  BR.canStrap = i => !!i && (/\bpouch\b/i.test(i.n || '') || i.kind === 'weapon' || (i.kind === 'armor' && i.ak === 'shield') || /rope|blanket|bedroll|tent|lantern|waterskin|wineskin|pole|grappling|quiver|bolt case|torch|shovel|pick\b|ladder/i.test(i.n || ''));
+  BR.packInfo = t => { const it = t.items || [], pk = it.find(i => i.slot === 'back'), P = BR.packOf(pk);
+    const cap = P ? P[2] : 4, straps = P ? P[3] : 0;
+    const loose = it.filter(i => !i.slot && i !== pk && !(i.inPouch && it.some(x => x.id === i.inPouch))), out = loose.filter(i => i.strap), inside = loose.filter(i => !i.strap);
+    const used = Math.round(inside.reduce((a, i) => a + BR.sizeOf(i), 0) * 100) / 100;
+    return { pack: pk || null, pockets: !P, name: P ? P[1] : 'Pockets', cap, used, straps, strapped: out, inside, over: used > cap || out.length > straps }; };
+  // pouches hold small things; a pouch on a belt hook or a pack strap keeps them quick to grab
+  BR.POUCH_SPACE = 3;
+  BR.fitsPouch = i => !!i && BR.sizeOf(i) <= 1 && !['armor', 'shield', 'back', 'pouch'].includes(BR.slotKind(i));
+  BR.pouchInfo = (t, p) => { const inn = (t.items || []).filter(i => i.inPouch === p.id); return { items: inn, used: Math.round(inn.reduce((a, i) => a + BR.sizeOf(i), 0) * 100) / 100, cap: BR.POUCH_SPACE, quick: /^hook/.test(p.slot || '') || !!p.strap || (!p.slot && !(t.items || []).some(i => i.slot === 'back')) }; };
+  // small things you can reach in a fight without digging: on a belt hook, or in a pouch on a hook or strap
+  BR.quickOf = t => { const it = t.items || [], noPack = !it.some(i => i.slot === 'back'), quickPouch = id => { const p = it.find(x => x.id === id); return p && (/^hook/.test(p.slot || '') || p.strap || (noPack && !p.slot)); };
+    const pockets = !it.some(i => i.slot === 'back') ? it.filter(i => !i.slot && !i.strap && !i.inPouch && BR.sizeOf(i) <= 1) : [];
+    return it.filter(i => (/^hook/.test(i.slot || '') && BR.slotKind(i) !== 'pouch') || (i.inPouch && quickPouch(i.inPouch))).concat(pockets); };
   BR.house = { saves3: false };
   BR.SAVES3 = ['Might', 'Mettle', 'Mental'];
   BR.S3AB = [['str', 'dex'], ['con', 'cha'], ['int', 'wis']];
@@ -143,6 +546,7 @@
   BR.save3Mod = (t, j) => { if (!(t.kind === 'pc' && t.abil)) return { m: 0, k: '' }; const [a, b] = BR.S3AB[j], ma = BR.mod(t.abil[a] | 0), mb = BR.mod(t.abil[b] | 0); return ma >= mb ? { m: ma, k: a } : { m: mb, k: b }; };
   BR.saveName = (i, kind) => BR.house.saves3 ? BR.SAVES3[BR.to3(i, kind)] : BR.SAVES[i];
   BR.save = (t, i, adj, kind) => {
+    if (BR.house.classless && BR.CL && (t.cls === 'classless' || t.kind !== 'pc')) return BR.CL.save(t, BR.to3(i, kind), adj);
     if (BR.house.saves3 || i >= 10) {
       const j = BR.to3(i, kind), tgt = BR.save3Targets(t)[j], bm = BR.save3Mod(t, j); let a = (adj | 0) + bm.m;
       if ((t.conds || []).some(c => c.n === 'Protected')) a += 2;
@@ -177,17 +581,18 @@
   BR.weaponDef = n => D.weapons.find(w => w.n === n);
   BR.weapons = t => {
     if (!(t.kind === 'pc' && t.sys === 'bf')) return (t.attacks || []).map(a => ({ n: a.n, dmg: a.dmg, cnt: a.cnt || 1, note: a.note, natural: true }));
-    const ws = (t.items || []).filter(i => i.kind === 'weapon').map(i => {
-      const d = BR.weaponDef(i.base || i.n) || {}; return Object.assign({}, d, { n: i.n, id: i.id, dmg: i.dmg || d.dmg, plus: i.plus | 0 });
+    const ws = (t.items || []).filter(i => i.kind === 'weapon' && (!t.inv || !i.off || i.bound)).map(i => {
+      const d = BR.weaponDef(i.base || i.n) || {}; return Object.assign({}, d, { n: i.n, id: i.id, dmg: i.dmg || d.dmg, plus: i.plus | 0 }, i.bound ? { bound: true } : {});
     });
     ws.push({ n: 'Punch', dmg: '1d3', unarmed: true, sub: true });
     return ws;
   };
   BR.isMissile = w => !!(w.bow);
   BR.canCharge = w => !!w && (w.natural || /spear|lance|pole ?arm|polearm|halberd|pike|glaive|trident/i.test((w.base || '') + ' ' + (w.n || '')));
-  BR.rangeBand = (w, ft) => { const r = w.bow || w.thrown; if (!r) return null; return ft <= r[0] ? { m: 1, n: 'short' } : ft <= r[1] ? { m: 0, n: 'medium' } : ft <= r[2] ? { m: -2, n: 'long' } : null; };
+  BR.rangeBand = (w, ft) => { const r = w.bow || w.thrown; if (!r) return null; return ft <= r[0] ? { m: 1, n: 'short' } : ft <= r[1] ? { m: 0, n: 'medium' } : ft <= r[2] ? { m: -2, n: 'long' } : ft <= 2 * r[2] ? { m: -5, n: 'beyond long', dis: true } : { m: -5, n: 'hopeless', dis: true, short: true }; };
   // o: {dist, mode:'melee'|'throw'|'missile', behind, sneak, charge, sub, adj}
   BR.attack = (att, w, tgt, o) => {
+    if (BR.house.classless && BR.CL && BR.CL.attack) return BR.CL.attack(att, w, tgt, o);
     o = o || {}; att = clone(att); tgt = clone(tgt);
     const pc = att.kind === 'pc' && att.sys === 'bf';
     let bonus = BR.ab(att); const parts = ['AB ' + BR.sg(BR.ab(att))];
@@ -217,7 +622,9 @@
     const mi = (tgt.conds || []).find(c => c.n === 'Mirror Image');
     if (mi && mi.v > 0 && !o.area) { mi.v--; if (!mi.v) tgt.conds = tgt.conds.filter(c => c.n !== 'Mirror Image'); return { att, tgt, hit: false, dmg: 0, head: att.name + ' → ' + tgt.name + ' · ' + w.n + ': strikes a figment', lines: ['The attack strikes one of ' + tgt.name + '\'s mirror images, which vanishes (' + mi.v + ' left).'], roll: 0 }; }
     if (missile && hasC(tgt, 'Missile Ward') && !w.plus && !w.magic && !w.natural) return { att, tgt, hit: false, dmg: 0, head: att.name + ' → ' + tgt.name + ' · ' + w.n + ': warded off', lines: ['Protection from normal missiles turns the ' + (w.n || 'missile') + ' aside.'], roll: 0 };
-    const r = R.die(20), total = r + bonus, hit = r === 20 ? true : r === 1 ? false : total >= ac;
+    if (missile && o.band && o.band.short) { const shortL = [att.name + '\'s ' + w.n.toLowerCase() + ' falls well short: ' + tgt.name + ' is far beyond anything it can reach.']; if (BR.CL && BR.CL.isCl(att) && att.cl) { att.cl.might = Math.max(0, (att.cl.might | 0) - 1); shortL.push(att.name + ' loses 1 Might (' + att.cl.might + ' left)'); } return { att, tgt, hit: false, dmg: 0, head: att.name + ' → ' + tgt.name + ' · ' + w.n + ': falls short', lines: shortL, roll: 0 }; }
+    let r = R.die(20); if (missile && o.band && o.band.dis) { const r2 = R.die(20); parts.push('a long shot: 2d20 low ' + r + '/' + r2); r = Math.min(r, r2); }
+    const total = r + bonus, hit = r === 20 ? true : r === 1 ? false : total >= ac;
     const lines = ['d20 ' + r + ' ' + parts.join(', ') + ' = ' + total + ' vs AC ' + ac + (r === 20 ? ' (natural 20)' : r === 1 ? ' (natural 1)' : '')];
     let dmg = 0;
     if (hit) {
@@ -241,6 +648,10 @@
   BR.damage = (t, amt, lines, o) => {
     o = o || {}; lines = lines || [];
     if (t.dead || amt <= 0) return lines;
+    if (t.cls === 'classless') { const was = t.hp | 0, con = (t.abil && t.abil.con) || 10; t.hp = was - amt;
+      if (t.hp <= -con) { t.dead = true; remC(t, 'Dying'); lines.push(t.name + ' is dead (' + t.hp + ' Mettle, past their Constitution of ' + con + ').'); return lines; }
+      if (t.hp <= 0) { addC(t, 'Unconscious'); lines.push(was > 0 ? t.name + ' drops: Mettle ' + t.hp + ', knocked out. Dead at −' + con + '.' : t.name + ' is hit while down: Mettle ' + t.hp + ' (dead at −' + con + ').'); }
+      return lines; }
     if (o.sub) t.subDmg = (t.subDmg | 0) + amt; else t.killDmg = (t.killDmg | 0) + amt;
     if ((t.conds || []).some(c => c.n === 'Asleep')) { t.conds = t.conds.filter(c => c.n !== 'Asleep'); lines.push(t.name + ' wakes up.'); }
     const was = t.hp | 0;
@@ -413,7 +824,7 @@
     };
   };
   // rest: a night's sleep restores 1 HP (2 with full bedrest) and spell slots
-  BR.nightRest = (t, bedrest) => { if (t.dead) return 0; const g = BR.heal(t, bedrest ? 2 : 1); if (t.spells) t.spells.prep = (t.spells.prep || []).map(p => Object.assign(p, { used: false })); return g; };
+  BR.nightRest = (t, bedrest) => { if (t.dead) return 0; if (t.cls === 'classless' && BR.CL) { BR.CL.fix(t); const b = t.hp | 0; t.clLast = BR.CL.longRest(t); return (t.hp | 0) - b; } const g = BR.heal(t, bedrest ? 2 : 1); if (t.spells) t.spells.prep = (t.spells.prep || []).map(p => Object.assign(p, { used: false })); return g; };
 
   /* ---------- treasure (Part 7: Treasure Types, gems, jewelry, magic items) ---------- */
   const pick = (tab, r) => { r = r == null ? R.die(100) : r; for (const [hi, v] of tab) if (r <= hi) return v; return tab[tab.length - 1][1]; };
