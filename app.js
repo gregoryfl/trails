@@ -2347,7 +2347,7 @@ function fpAuto() {
   if (on && !UI.fp && !FP.optOut && !cb().on && fpWho()) { UI.fp = true; UI.fpFight = false; FP.auto = true; FP.key = ''; }
   if (!on && UI.fp && FP.auto) { UI.fp = false; FP.auto = false; }
 }
-function render() { try { campFabSync(); letterWatch(); tgRender(); pinsRender(); brbSync(); requestAnimationFrame(clockPlace); dicePinWatch(); } catch (e) { /* fine */ }
+function render() { try { campFabSync(); letterWatch(); tgRender(); waitRender(); pinsRender(); brbSync(); requestAnimationFrame(clockPlace); dicePinWatch(); } catch (e) { /* fine */ }
   fpAuto(); if (UI.shop) shopPop();
   CLON = tntOn(); BR.house.saves3 = !!(ST.table && (ST.table.saves3 || CLON)); // classless play always uses three saves
   BR.house.classless = CLON;
@@ -4695,6 +4695,7 @@ A.ncGo = async () => {
   toks().forEach(t => write('tokens/' + t.id, 'delete')); props().forEach(p => write('tokens/' + p.id, 'delete')); handouts().forEach(h => write('tokens/' + h.id, 'delete')); shapes().forEach(h => write('tokens/' + h.id, 'delete'));
   seenLocal = null;
   write('table/main', 'update', { system: g.sys, recapAt: 0, campaign: { name: g.name.trim(), started: Date.now() }, combat: { on: false, order: [], idx: 0, round: 1, roster: [] }, mode: 'battle', over: null, fog: { seen: '', man: '', part: null, ep: (fogCfg().ep || 0) + 1, on: true }, bfDeath: 'dead' });
+  waitMapSet();
   await A.clearLog({ v: 'yes' });
   addLog({ k: 'sys', head: 'A new campaign begins: ' + g.name.trim() + ' (' + SYSN[g.sys] + ').' });
   if (g.tour) UI.tourPending = 'dm';
@@ -4732,11 +4733,12 @@ A.newGame = async d => {
     t.hp = Math.max(1, t.hp);
     const occ = R.occ(placed); const m = ST.table.map; let spot = null;
     for (let r = 0; r < 12 && !spot; r++) for (let dy = -r; dy <= r && !spot; dy++) for (let dx = -r; dx <= r && !spot; dx++) { const x = start[0] + dx, y = start[1] + dy; if (x >= 0 && y >= 0 && x < m.w && y < m.h && R.cells({ x, y, sz: t.sz || 1 }).every(([a, b]) => !R.blocked(m, a, b) && !occ[a + ',' + b])) spot = [x, y]; }
-    if (spot) { t.x = spot[0]; t.y = spot[1]; }
+    void spot; t.off = true; t.away = null; t.x = -9; t.y = -9; t.ride = null;
     placed.push(t); saveTok(t0, t);
   });
   seenLocal = null;
   write('table/main', 'update', { combat: { on: false, order: [], idx: 0, round: 1, roster: [] }, mode: 'battle', over: null, fog: { seen: '', man: '', part: null, ep: (fogCfg().ep || 0) + 1, on: true } });
+  waitMapSet();
   await A.clearLog({ v: 'yes' });
   addLog({ k: 'sys', head: 'A new adventure begins.' });
   UI.tab = 'dm'; render(); toast('New adventure started.');
@@ -7804,9 +7806,9 @@ function placeLoad(id) { const e = ST.maps[id]; if (!e) return false; tableResto
 function packProps(L) { const svgs = [], at = {}; const props2 = L.map(p => { const q = clone(p); if (q.svg && q.svg.length > 60) { let i = at[q.svg]; if (i == null) { i = svgs.length; svgs.push(q.svg); at[q.svg] = i; } q.svgI = i; delete q.svg; } return q; }); return { props: props2, svgs }; }
 function unpackProps(e) { const S = e.svgs || []; return (e.props || []).map(p => { if (p.svgI == null) return p; const q = Object.assign({}, p, { svg: S[p.svgI] || '' }); delete q.svgI; return q; }); }
 // the party (and hirelings, mounts) arrive beside a prop or a spot
-function partyArrive(x, y) { const L = partyAll(), m = ST.table.map, placed = [], ok = (X, Y) => { const c = R.cellAt(m, X, Y); return c && '#=~+/S'.indexOf(c) < 0 && !R.blocked(m, X, Y) && !placed.some(([a, b]) => a === X && b === Y) && !props().some(p => p.block && propCellsOf(p).some(([a, b]) => a === X && b === Y)); };
+function partyArrive(x, y) { const L = partyAll().concat(allToks().filter(t => t.off && !t.away && !t.dead && (t.kind === 'pc' || (t.side === 'party' && t.kind !== 'prop')))), m = ST.table.map, placed = [], ok = (X, Y) => { const c = R.cellAt(m, X, Y); return c && '#=~+/S'.indexOf(c) < 0 && !R.blocked(m, X, Y) && !placed.some(([a, b]) => a === X && b === Y) && !props().some(p => p.block && propCellsOf(p).some(([a, b]) => a === X && b === Y)); };
   L.forEach(t0 => { let at = null; for (let r = 1; r <= 10 && !at; r++) for (let dy = -r; dy <= r && !at; dy++) for (let dx = -r; dx <= r && !at; dx++) if (Math.max(Math.abs(dx), Math.abs(dy)) === r && ok(x + dx, y + dy)) at = [x + dx, y + dy];
-    if (!at) return; placed.push(at); const t = clone(t0); t.x = at[0]; t.y = at[1]; t.alt = 0; t.ride = t.ride || null; saveTok(t0, t); }); }
+    if (!at) return; placed.push(at); const t = clone(t0); t.x = at[0]; t.y = at[1]; t.alt = 0; t.ride = t.ride || null; t.off = false; saveTok(t0, t); }); if (ST.table.waitKey) write('table/main', 'update', { waitKey: null }); }
 /* ---- ways out: a prop with exit = { to: place id | 'over' | null, gen: kind to make, lvl, k: 'back' | 'down' | 'gen' } ---- */
 const EXIT_VERB = p => { const n = (p.n || '').toLowerCase(); if (p.door) return 'into ' + p.n; return /ladder/.test(n) ? (p.exit && p.exit.k === 'down' ? 'down the ladder' : 'up the ladder') : /stair|steps/.test(n) ? (p.exit && p.exit.k === 'down' ? 'down the stairs' : 'up the stairs') : /shaft|drain|passage|trapdoor|grate|cellar|well/.test(n) ? 'down through the ' + n : /cave|mouth/.test(n) ? 'through the cave mouth' : /sign|road|gate|door|way/.test(n) ? 'out onto the road' : 'through the ' + n; };
 function exitWhere(p) { const x = p.exit || {}; if (x.to === 'over') return 'back to the overland map'; if (x.to && ST.maps[x.to]) return 'to ' + ST.maps[x.to].name; if (x.gen) return x.lvl > 1 ? 'deeper down: ' + (KIND_ONE[x.gen] || x.gen) + ', level ' + x.lvl : 'to a new ' + (KIND_ONE[x.gen] || x.gen) + ' (made when you go)'; if (x.to) return 'to a place being made'; return 'somewhere the Talebearer chooses'; }
@@ -12040,5 +12042,26 @@ function tgRender() { let el = document.getElementById('tgame'); const G = tgGet
           if (act(C) && !G.offer) r += '<button class="btn pri" data-a="tgHzThrow">🎲 Throw</button>'; h += r ? '<div class="row">' + r + '</div>' : '<p class="small muted">' + esc(nc) + ' is throwing…</p>'; } }
       else { h += '<p class="pf-res good">' + esc(G.res ? G.res.line : '') + '</p>'; h += G.stage === 'over' ? '<div class="row"><button class="btn pri" data-a="tgDone">Done</button></div>' : '<div class="row"><button class="btn" data-a="tgDecline">Leave the table</button>' + (act(G.caster) || act(G.caster === 'a' ? 'b' : 'a') ? '<button class="btn pri" data-a="tgNext">Another round</button>' : '') + '</div>'; } } }
   el.innerHTML = h; }
+
+// ---- before an adventure starts: no map yet, and the party isn't anywhere ----
+const WAIT_W = 24, WAIT_H = 16, mapKeyOf = m => m ? m.w + 'x' + m.h + '|' + (m.cells || '') : '';
+function waitMapSet() { const m = { w: WAIT_W, h: WAIT_H, cells: '#'.repeat(WAIT_W * WAIT_H), name: '', rooms: [], img: null, segs: null, dopen: null, lights: null, ceil: null, fill: null, built: null, dlock: null, fire: null, elev: null, place: null, desc: null, bld: null, trig: null, dbroken: null, pins: null };
+  write('table/main', 'update', { map: m, waitKey: mapKeyOf(m) }); staticKey = ''; }
+const waitingStart = () => { const T = ST.table; return !!(T && T.waitKey && T.map && mapKeyOf(T.map) === T.waitKey && T.mode !== 'over'); };
+const offParty = () => allToks().filter(t => t.off && !t.away && !t.dead && t.kind === 'pc');
+function waitRender() { const host = document.querySelector('.mapcol'); if (!host) return; let el = document.getElementById('waitCard'), el2 = document.getElementById('offBar');
+  const w = waitingStart(); if (!w) { if (el) el.remove(); } else { if (!el) { el = document.createElement('section'); el.id = 'waitCard'; el.className = 'waitcard'; host.appendChild(el); }
+    const h = isDM() ? '<h3>📜 A new adventure awaits</h3><p>The party hasn\'t set out yet, so there\'s no map. Choose where the story begins:</p><div class="wc-b"><button class="btn pri" data-a="waitOver">🗺 Set out on the overland map</button><button class="btn" data-a="waitScene">🏰 Make or load a map</button></div><p class="small muted">The party appears when they arrive somewhere. On a map you make yourself, you place them with one tap.</p>'
+      : '<h3>📜 A new adventure is about to begin</h3><p>The Talebearer is choosing where your story starts. Get your gear in order while you wait.</p>';
+    if (el.dataset.h !== h) { el.innerHTML = h; el.dataset.h = h; } }
+  const L = !w && !modeOver() && isDM() && ST.table && ST.table.map ? offParty() : []; if (!L.length) { if (el2) el2.remove(); return; }
+  if (!el2) { el2 = document.createElement('div'); el2.id = 'offBar'; el2.className = 'offbar'; host.appendChild(el2); }
+  const h2 = '<span>' + (L.length === 1 ? esc(L[0].name) + ' isn\'t' : 'The party isn\'t') + ' on this map yet.</span><button class="btn sm pri" data-a="offHere">Put them here</button><button class="btn sm" data-a="offLater">Later</button>';
+  if (UI.offLater === mapKeyOf(ST.table.map)) { el2.remove(); return; } if (el2.dataset.h !== h2) { el2.innerHTML = h2; el2.dataset.h = h2; } }
+A.waitOver = () => A.mode({ v: 'over' });
+A.waitScene = () => { UI.tab = 'dm'; UI.dmSub = 'scene'; render(); };
+A.offLater = () => { UI.offLater = mapKeyOf(ST.table.map); render(); };
+A.offHere = () => { const m = ST.table.map, c = [Math.floor(m.w / 2), Math.floor(m.h / 2)]; let at = R.blocked(m, c[0], c[1]) ? firstFloor() : c; const ent = props().find(p => p.exit) ; if (ent) at = [ent.x, ent.y]; partyArrive(at[0], at[1]);
+  const left = offParty(); if (left.length) toast('No room for ' + left.map(t => t.name).join(', ') + ': place them from their sheet.'); else toast('The party is here.'); void m; render(); };
 window.TTG_PUSH = PUSH_SVG; window.TTG = { diceOf, letterWatch, presOf, pinList, tsGet, OV, wencParty, ovFindParty, wencCheck, wencFit, wencPower, actBub, diceSum, fpImgOf, hearMap, doorToggle, condStop, COND_STOP, tourWatch, tourRender, TOUR, trigWatch, trigs, questWatch, quests, narSendText, narSegs, narClean, voxPick, voxVoices, passages, psSave, narSend, narBook, cbRender, freeSpot, patrolStep, watchRoute, dtRun, arriveAt, partyAll, bldAt, findBuildings, bldMark, write, isDM, placesHtml, placeTabs, awayToks, splitHtml, goExit, exitAsk, genStart, placeSave, placeLoad, hexKind, HOOKS, PLACE_MON, makeHook, curPlace, BD, CAMP_RISK, npcMake, npcPlace, quests, highlights, monTrick, sfx, SND, tryLever, addLog, diceOf, pbLeft, clKitCost, CL_KITS, renderBG, openBG, FP, fpFrame, MI, SND, buildAmb, WXL: typeof WXL !== "undefined" ? WXL : null, WENC: typeof WENC !== "undefined" ? WENC : null, bkData, clkAdd, RC, drawMap: draw, drawStatic, moveTok, sfx, SND, addLog, partySees, logShown, econ, menuAt, planOf, planClear, sharedRoute, ST, UI, A, R, S, render, SC, fmReady, fmSplit, fmRegion, manAt, detectGrid, detectWalls, greyOf, imLoadFile, mapImg, MI, doAttack, beginAct, resolveAct, onCell, startCombat, nextTurn, travelTo, makeCamp, visible, shapes, shapeCells, manStr };
 }
