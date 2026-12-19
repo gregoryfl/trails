@@ -1,4 +1,4 @@
-/* Rules engine for Trails & Tales: SRD 5.2 combat maths. Pure functions; no DOM. */
+/* Rules engine for TrailsNTales: SRD 5.2 combat maths. Pure functions; no DOM. */
 (function (root) {
   const S = root.SRD;
   const R = {};
@@ -132,11 +132,11 @@
     }
     return false;
   };
-  R.rough = (map, x, y) => { const c = R.cellAt(map, x, y); return c === ':' || c === '~' || c === 'm'; };
+  R.rough = (map, x, y) => { const c = R.cellAt(map, x, y); return c === ':' || c === '~' || c === 'm' || c === '=' || !!(R.roughHook && R.roughHook(map, x, y)); };
 
   R.occ = (all, ignoreId) => {
     const m = {};
-    all.forEach(o => { if (o.id === ignoreId || o.dead) return; R.cells(o).forEach(([x, y]) => { m[x + ',' + y] = o; }); });
+    all.forEach(o => { if (o.id === ignoreId || o.dead || (ignoreId && (o.ride === ignoreId || o.rider === ignoreId))) return; R.cells(o).forEach(([x, y]) => { m[x + ',' + y] = o; }); });
     return m;
   };
   // Movement cost map from token t (ft), honoring walls, difficult terrain, hostile spaces
@@ -181,6 +181,7 @@
         const f = fits(nx, ny, false);
         if (!f) continue;
         if (map.segs && R.segHit(map, x + sz / 2, y + sz / 2, nx + sz / 2, ny + sz / 2)) continue;
+        if (R.elevBlock && map.elev && R.elevBlock(map, t, x, y, nx, ny)) continue;
         const step = diag ? (par ? 10 : 5) : 5, base = cost(nx, ny), npar = diag ? 1 - par : par;
         const nc = c + (base === 10 ? (diag && par ? 15 : 10) : step) * (f === 'squeeze' ? 2 : 1), k = nx + ',' + ny + ',' + npar;
         if (nc > budget) continue;

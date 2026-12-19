@@ -1,4 +1,4 @@
-/* Trails & Tales: token pictures. Light emblems drawn to sit inside the round token, 64 × 64. Original artwork. */
+/* TrailsNTales: token pictures. Light emblems drawn to sit inside the round token, 64 × 64. Original artwork. */
 (function (root) {
   const L = '#f3ead3', D = '#1a120c';
   const O = `stroke="${D}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"`;

@@ -1,6 +1,6 @@
 {
- "name": "Trails & Tales",
- "short_name": "Trails & Tales",
+ "name": "TrailsNTales",
+ "short_name": "TrailsNTales",
  "start_url": "./",
  "scope": "./",
  "display": "fullscreen",

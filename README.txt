@@ -1,6 +1,6 @@
 TRAILS & TALES — ONLINE EDITION
 ================================
-Players join by opening a link. No accounts, no installs. Free.
+Trailblazers join by opening a link. No accounts, no installs. Free.
 
 ONE-TIME SETUP (about 15 minutes)
 
@@ -17,9 +17,9 @@ B. Connect everyone (Firebase, free Spark plan)
  create a Firebase project, a Realtime Database, paste the rules, turn on
  Anonymous sign-in, and paste your firebaseConfig. Then name your game room.
 
-C. Invite players
- "Play online" shows an invite link. Send it to your players. That's it.
- Also write down your DM code: it lets you take the DM seat on another computer.
+C. Invite Trailblazers
+ "Play online" shows an invite link. Send it to your Trailblazers. That's it.
+ Also write down your Talebearer code: it lets you take the Talebearer seat on another computer.
 
 OPTIONAL: Session summaries with Claude
  To have Claude write an end-of-session summary from the chat (Summary tab), or draw
@@ -35,4 +35,4 @@ FULL SCREEN ON PHONES
  - Tap the [ ] button at the top-left of the game to hide Chrome's bars. Tap it again to bring them back.
  - Or install it like an app: in Chrome, open the game link, tap the 3-dot menu > "Add to Home screen"
    (or "Install app"). Opening it from that icon runs it full screen with no browser bars.
-   Players can do this from their invite link too: they open the link once, then install.
+   Trailblazers can do this from their invite link too: they open the link once, then install.

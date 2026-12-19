@@ -1,4 +1,4 @@
-/* Trails & Tales — standalone online play.
+/* TrailsNTales — standalone online play.
    Replaces claude.ai's shared table with Firebase Realtime Database (free Spark plan),
    players join anonymously by invite link, and Claude as GM uses the DM's own Anthropic API key. */
 (function () {
@@ -158,18 +158,18 @@
   function body() {
     if (NET && NET.room) {
       const live = NS.status === 'online', host = NS.owner;
-      let h = '<p>' + (NS.status === 'error' ? '<b style="color:#f3a08f">Couldn\'t connect:</b> ' + esc(NS.err) : 'Game room <b>' + esc((NS.meta && NS.meta.name) || NET.name || NET.room) + '</b> · ' + (live ? 'connected' : NS.status === 'reconnecting' ? 'reconnecting…' : 'connecting…') + (host ? ' · you are the DM' : ' · you are a player')) + '</p>';
-      if (host || NS.status === 'error') h += '<h3>Invite your players</h3><p class="small">Send this link. Players just open it: no account, no install.</p><div class="lnk" id="netInv">' + esc(invite()) + '</div><div class="row" style="margin-top:6px"><button class="btn sm pri" data-n="copyInv">Copy invite link</button></div>';
+      let h = '<p>' + (NS.status === 'error' ? '<b style="color:#f3a08f">Couldn\'t connect:</b> ' + esc(NS.err) : 'Game room <b>' + esc((NS.meta && NS.meta.name) || NET.name || NET.room) + '</b> · ' + (live ? 'connected' : NS.status === 'reconnecting' ? 'reconnecting…' : 'connecting…') + (host ? ' · you are the Talebearer' : ' · you are a Trailblazer')) + '</p>';
+      if (host || NS.status === 'error') h += '<h3>Invite your Trailblazers</h3><p class="small">Send this link. Trailblazers just open it: no account, no install.</p><div class="lnk" id="netInv">' + esc(invite()) + '</div><div class="row" style="margin-top:6px"><button class="btn sm pri" data-n="copyInv">Copy invite link</button></div>';
       if (host) {
-        h += '<h3>Your DM code</h3><p class="small">Keep this private. It lets you take the DM seat on another computer or browser (open the invite link there, then enter the code).</p><div class="lnk">' + esc(NET.dmCode || '(made on another device)') + '</div>';
+        h += '<h3>Your Talebearer code</h3><p class="small">Keep this private. It lets you take the Talebearer seat on another computer or browser (open the invite link there, then enter the code).</p><div class="lnk">' + esc(NET.dmCode || '(made on another device)') + '</div>';
         let k = ''; try { k = localStorage.getItem(AK) || ''; } catch (e) { k = ''; }
         h += '<h3>Session summaries with Claude (optional)</h3><p class="small">Lets Claude write your end-of-session summary from the chat, and draw props from a description. Uses your own Anthropic API key, kept only in this browser; pay-as-you-go, about a cent or two per summary. Create a key at console.anthropic.com → API keys. Everything else works without it.</p>' +
           '<div class="row" style="flex-wrap:nowrap;gap:6px"><input type="password" id="netAk" placeholder="' + (k ? 'Key saved (' + esc(k.slice(0, 7)) + '…)' : 'sk-ant-…') + '" autocomplete="off"><button class="btn sm" data-n="saveAk">' + (k ? 'Replace' : 'Save key') + '</button>' + (k ? '<button class="btn sm" data-n="dropAk">Remove</button>' : '') + '</div>';
-      } else if (NS.status !== 'error') h += '<h3>Are you the DM?</h3><p class="small">Enter your DM code to take the DM seat on this device.</p><div class="row" style="flex-wrap:nowrap;gap:6px"><input type="text" id="netClaim" placeholder="DM code"><button class="btn sm" data-n="claim">Become DM</button></div>';
+      } else if (NS.status !== 'error') h += '<h3>Are you the Talebearer?</h3><p class="small">Enter your Talebearer code to take the Talebearer seat on this device.</p><div class="row" style="flex-wrap:nowrap;gap:6px"><input type="text" id="netClaim" placeholder="Talebearer code"><button class="btn sm" data-n="claim">Become Talebearer</button></div>';
       h += '<h3>Leave</h3><div class="row"><button class="btn sm" data-n="leave">Leave this room (play solo on this device)</button></div>';
       return h;
     }
-    if (step === 1) return '<p>Play with friends over the internet for free. You set this up once; after that you just send players a link.</p>' +
+    if (step === 1) return '<p>Play with friends over the internet for free. You set this up once; after that you just send Trailblazers a link.</p>' +
       '<ol><li>Go to <b>console.firebase.google.com</b>, sign in with a Google account and click <b>Create a project</b> (any name; you can turn Google Analytics off).</li>' +
       '<li>In the left menu open <b>Databases &amp; Storage</b> (older screens: <b>Build</b>) → <b>Realtime Database</b> → <b>Create database</b>. Pick the location nearest you and <b>Start in locked mode</b>.</li>' +
       '<li>On the database\'s <b>Rules</b> tab, replace everything with the rules below and click <b>Publish</b>.</li>' +
@@ -179,7 +179,7 @@
       '<label class="f" style="margin-top:10px">Your firebaseConfig<textarea id="netCfg" rows="8" placeholder="const firebaseConfig = { apiKey: &quot;…&quot;, authDomain: &quot;…&quot;, databaseURL: &quot;…&quot;, projectId: &quot;…&quot;, … };"></textarea></label>' +
       '<label class="f">Database URL (only if your config has no databaseURL line; it\'s shown at the top of the Realtime Database page)<input type="text" id="netUrl" placeholder="https://your-project-default-rtdb.firebaseio.com"></label>' +
       (note ? '<p class="small" style="color:#f3a08f">' + esc(note) + '</p>' : '') + '<div class="row"><button class="btn pri" data-n="saveCfg">Next</button></div>';
-    return '<p>Firebase is set up. Now create the game room your players will join.</p><label class="f">Room name<input type="text" id="netName" maxlength="40" placeholder="Tuesday Night"></label>' +
+    return '<p>Firebase is set up. Now create the game room your Trailblazers will join.</p><label class="f">Room name<input type="text" id="netName" maxlength="40" placeholder="Tuesday Night"></label>' +
       '<p class="small muted">Everything currently on this device (solo play) stays here; the online room starts fresh. You can create a new campaign inside it from Home.</p>' +
       '<div class="row" style="gap:6px"><button class="btn pri" data-n="create">Create the game room</button><button class="btn" data-n="back">Back</button></div>';
   }

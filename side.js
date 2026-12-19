@@ -1,4 +1,4 @@
-/* Trails & Tales: side-view prop pictures for the first-person view. Original artwork.
+/* TrailsNTales: side-view prop pictures for the first-person view. Original artwork.
    Each entry: [svg body in a 64-wide box, box height, height in squares (1 = wall height)]. The bottom of the box is the floor. */
 (function (root) {
   const O = 'stroke="#1a120c" stroke-width="2" stroke-linejoin="round"';
@@ -106,13 +106,22 @@
     'blade pendulum': [64, 1, `<path d="M32 0v40" stroke="${IR}" stroke-width="3"/><path d="M12 40q20 24 40 0z" fill="#9a9aa6" ${O}/>`],
     'fire jet': [64, .7, `<path d="M20 62q-4-30 12-60 16 30 12 60z" fill="#e8742c" opacity=".9"/><path d="M26 62q-2-22 6-42 8 20 6 42z" fill="#f2c94c"/>`]
   };
+  const VIEWS = {
+    'stairs up': { front: [0, 1, 2, 3].map(i => `<rect x="${4 + i * 3}" y="${48 - i * 16}" width="${56 - i * 6}" height="16" fill="${i % 2 ? ST : ST2}" ${O}/><rect x="${4 + i * 3}" y="${48 - i * 16}" width="${56 - i * 6}" height="4" fill="${SD}" opacity=".55"/>`).join(''),
+      back: `<path d="M2 64V2h60v62z" fill="${SD}" ${O}/><path d="M2 2h60" stroke="${ST2}" stroke-width="3"/><path d="M8 58h48M8 44h48M8 30h48M8 16h48" stroke="#4a4743" stroke-width="2" opacity=".6"/>` } };
   const alias = { 'double bed': 'bed', 'bunk bed': 'bed', 'straw cot': 'bed', 'gold pile': 'treasure pile', gems: 'treasure pile', 'fallen tree': 'fallen log', 'oak tree': 'tree', 'young tree': 'tree', 'kitchen table': 'table', 'feast table': 'table', 'card table': 'table', 'map table': 'table', 'pantry shelf': 'bookshelf', 'scroll rack': 'bookshelf', 'book stack': 'crate', 'bubbling vat': 'cauldron', 'spit roast': 'campfire', 'cheese wheels': 'crate', 'skull candle': 'candelabra', 'folding screen': 'wardrobe', 'washbasin': 'bucket', 'boulder': 'boulder' };
   /* Things that lie on the floor in first person instead of standing up. */
   const FLAT = ['rug', 'round rug', 'bearskin rug', 'pit trap', 'spike trap', 'pressure plate', 'stairs down', 'trapdoor', 'bloodstain', 'magic circle', 'drain grate', 'floor crack', 'tripwire', 'dart holes', 'acid pool', 'pond', 'flowers', 'bedroll', 'cushions', 'firewood', 'bones', 'scroll pile', 'roast platter', 'tankards', 'pots & pans', 'portal', 'bear trap', 'cobweb', 'wall chains', 'wall manacles', 'dungeon'];
-  function side(name) {
+  // rel: where the thing points, seen from the viewer. 0 = away from you (you see its front), 1 = to your right (its profile), 2 = toward you (its back), 3 = to your left (profile, mirrored)
+  function side(name, rel) {
     const k = String(name || '').toLowerCase().trim(); let e = S[k] || (alias[k] && S[alias[k]]); if (e && !e[2]) e = alias[k] && S[alias[k]];
     if (!e || !e[2]) return null;
-    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${e[2]}</svg>`, hgt: e[1], up: e[3] || 0 };
+    const V = VIEWS[k] || VIEWS[alias[k]], body = V && rel === 0 ? V.front : V && rel === 2 ? V.back : e[2];
+    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">${body}</svg>`, hgt: e[1], up: e[3] || 0, mirror: !!V && rel === 3 };
   }
-  root.PROPSIDE = { side, flat: n => FLAT.includes(String(n || '').toLowerCase().trim()), list: Object.keys(S) };
+  // which way things face. FRONT: drawn from the front; at no turn they face south (toward the bottom of the map). LONG: drawn side-on, head toward north at no turn.
+  const FRONT = ['bookshelf', 'wardrobe', 'dresser', 'potion shelf', 'wine rack', 'fireplace', 'throne', 'weapon rack', 'armor stand', 'standing mirror', 'iron maiden', 'tombstone', 'lectern', 'chest', 'open chest', 'bar counter', 'pew', 'sofa', 'armchair', 'chair', 'nightstand', 'market stall', 'forge', 'stove', 'tent', 'altar', 'pantry shelf', 'scroll rack', 'folding screen', 'tapestry', 'cart'];
+  const LONG = ['bed', 'double bed', 'bunk bed', 'straw cot', 'coffin', 'sarcophagus', 'bench', 'bathtub'];
+  function kindOf(n) { const k = String(n || '').toLowerCase().trim(); return VIEWS[k] ? 'stairs' : FRONT.includes(k) ? 'front' : LONG.includes(k) ? 'long' : ''; }
+  root.PROPSIDE = { side, kind: kindOf, dir: n => !!kindOf(n), flat: n => FLAT.includes(String(n || '').toLowerCase().trim()), list: Object.keys(S) };
 })(typeof window !== 'undefined' ? window : globalThis);

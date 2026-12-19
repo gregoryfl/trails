@@ -1,4 +1,4 @@
-/* Trails & Tales: built-in prop art. Top-down tiles, 64 × 64 per square. Original artwork. */
+/* TrailsNTales: built-in prop art. Top-down tiles, 64 × 64 per square. Original artwork. */
 (function (root) {
   const O = 'stroke="#1a120c" stroke-width="2.2" stroke-linejoin="round"';
   const wood = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${c || '#8a5a32'}" ${O}/>`;
@@ -29,7 +29,7 @@
     tree: { n: 'Tree', w: 2, h: 2, block: true, svg: `<ellipse cx="64" cy="117" rx="36" ry="8" fill="rgba(0,0,0,.32)"/><rect x="56" y="94" width="16" height="24" rx="2" fill="#6b4426" ${O}/><path d="M64 40L108 100H20z" fill="#2c7038" ${O}/><path d="M64 40L64 100H20z" fill="rgba(255,255,255,.1)"/><path d="M64 22L98 76H30z" fill="#358240" ${O}/><path d="M64 22L64 76H30z" fill="rgba(255,255,255,.12)"/><path d="M64 4L88 52H40z" fill="#41964b" ${O}/><path d="M64 4L64 52H40z" fill="rgba(255,255,255,.14)"/><path d="M34 98l10-6 10 6 10-6 10 6 10-6 10 6" fill="none" stroke="rgba(0,0,0,.2)" stroke-width="2"/>` },
     boulder: { n: 'Boulder', w: 1, h: 1, block: true, svg: `<path d="M12 36c0-16 12-26 24-24s18 10 16 24-12 18-22 18-18-6-18-18z" fill="#7d7a70" ${O}/><path d="M24 26c4-4 10-4 14 0" stroke="#a5a196" stroke-width="3" fill="none"/>` }
   };
-  // ---- more props (Trails & Tales original artwork) ----
+  // ---- more props (TrailsNTales original artwork) ----
   const S = (c, w) => `stroke="${c || '#1a120c'}" stroke-width="${w || 2.2}"`;
   const plank = (x, y, w, h, c) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="2" fill="${c || '#8f5e34'}" ${O}/>`;
   const flame = (cx, cy, s) => `<path d="M${cx} ${cy - 12 * s}c${7 * s} ${7 * s} ${8 * s} ${14 * s} 0 ${18 * s}-${8 * s}-${4 * s}-${7 * s}-${11 * s} 0-${18 * s}z" fill="#ffcf5a" stroke="#e3742b" stroke-width="${2 * s}"/><path d="M${cx} ${cy - 4 * s}c${3 * s} ${3 * s} ${3 * s} ${7 * s} 0 ${9 * s}-${3 * s}-${2 * s}-${3 * s}-${6 * s} 0-${9 * s}z" fill="#fff2b0"/>`;
@@ -228,6 +228,31 @@
   };
   Object.assign(P, NEW);
   Object.assign(P, NEW2);
+  /* ---------- outdoor expansion: bridges, palisades, towers, fields, ruins ---------- */
+  const NEW3 = {
+    bridge: { n: 'Wooden bridge', w: 1, h: 3, g: 'Water & docks', svg: sh(32, 100, 30, 92) + rc(6, 4, 52, 184, '#8a5a32', 2) + Array.from({ length: 11 }, (_, i) => ln('M8 ' + (14 + i * 17) + 'h48', '#5e3c20', 2)).join('') + rc(2, 2, 8, 188, '#6b4426', 2) + rc(54, 2, 8, 188, '#6b4426', 2) + [10, 64, 118, 178].map(y => ci(6, y, 4, '#4a2e18') + ci(58, y, 4, '#4a2e18')).join('') },
+    stepStones: { n: 'Stepping stones', w: 1, h: 1, g: 'Water & docks', svg: [[16, 18, 9], [38, 28, 10], [22, 46, 8], [48, 50, 7]].map(([x, y, r]) => el(x, y, r, r * .8, '#9a978e')).join('') },
+    palisade: { n: 'Palisade', w: 2, h: 1, g: 'Town & camp', block: true, svg: sh(64, 52, 60, 8) + Array.from({ length: 8 }, (_, i) => { const x = 4 + i * 15; return `<path d="M${x} 52V20l7.5-12L${x + 15} 20v32z" fill="${i % 2 ? '#7a4e2a' : '#8a5a32'}" ${O}/>`; }).join('') + ln('M4 30h120M4 44h120', '#4a2e18', 3) },
+    palisadeGate: { n: 'Palisade gate', w: 2, h: 1, g: 'Town & camp', svg: Array.from({ length: 2 }, (_, i) => `<path d="M${i ? 104 : 4} 54V18l10-12 10 12v36z" fill="#7a4e2a" ${O}/>`).join('') + rc(26, 24, 76, 26, '#9a6a3a', 2) + ln('M26 37h76M51 24v26M77 24v26', '#5e3c20', 2) },
+    barricade: { n: 'Barricade', w: 2, h: 1, g: 'Town & camp', block: true, svg: sh(64, 50, 58, 8) + ln('M10 50L40 12M30 50L60 12M50 50L80 12M70 50L100 12M90 50L118 14', '#6b4426', 7) + ln('M10 50L40 12M30 50L60 12M50 50L80 12M70 50L100 12M90 50L118 14', '#9a6a3a', 3) + ln('M6 34h116', '#4a2e18', 6) },
+    watchtower: { n: 'Watchtower', w: 2, h: 2, g: 'Town & camp', block: true, svg: sh(64, 118, 56, 9) + [[14, 14], [102, 14], [14, 102], [102, 102]].map(([x, y]) => rc(x, y, 12, 12, '#5e3c20', 2)).join('') + rc(20, 20, 88, 88, '#8a5a32', 4) + Array.from({ length: 6 }, (_, i) => ln('M22 ' + (32 + i * 14) + 'h84', '#6e4628', 2)).join('') + `<path d="M64 8L120 64 64 120 8 64z" fill="#7a3a2a" ${O} opacity=".92"/><path d="M64 8v112M8 64h112" stroke="#5a2a1a" stroke-width="2"/>` + ci(64, 64, 6, '#4a2e18') },
+    ruinedWall: { n: 'Ruined wall', w: 2, h: 1, g: 'Dungeon', block: true, svg: sh(64, 52, 60, 8) + rc(4, 16, 46, 32, '#8d8a82', 2) + rc(50, 22, 36, 26, '#9a978e', 2) + rc(86, 30, 24, 18, '#8d8a82', 2) + ln('M4 32h46M26 16v16M60 22v26M68 35h18', '#6f6b62', 2) + [[114, 44, 5], [104, 52, 4], [120, 54, 3]].map(([x, y, r]) => ci(x, y, r, '#9a978e')).join('') },
+    hedge: { n: 'Hedge', w: 2, h: 1, g: 'Nature', block: true, svg: sh(64, 54, 60, 7) + rc(4, 12, 120, 40, '#2f5e2c', 18) + Array.from({ length: 9 }, (_, i) => ci(12 + i * 13, 20 + (i % 3) * 9, 8, i % 2 ? '#3d7337' : '#356a31')).join('') },
+    outcrop: { n: 'Rock outcrop', w: 2, h: 2, g: 'Nature', block: true, svg: sh(64, 112, 54, 10) + `<path d="M14 90L22 34 54 12 98 20 116 58 108 100 62 116z" fill="#7f7c74" ${O}/><path d="M22 34L58 46 98 20M58 46L62 116M58 46L116 58" fill="none" stroke="#5f5c55" stroke-width="2.5"/><path d="M30 40l24-20 36 6" fill="none" stroke="#a6a297" stroke-width="3" stroke-linecap="round"/>` },
+    thornBush: { n: 'Thorn bush', w: 1, h: 1, g: 'Nature', svg: ci(32, 32, 20, '#4a5a2a') + ci(24, 28, 9, '#5a6a32') + ci(40, 36, 9, '#55652e') + Array.from({ length: 12 }, (_, i) => { const a = i / 12 * 6.28; return ln('M' + (32 + Math.cos(a) * 16).toFixed(1) + ' ' + (32 + Math.sin(a) * 16).toFixed(1) + 'L' + (32 + Math.cos(a) * 25).toFixed(1) + ' ' + (32 + Math.sin(a) * 25).toFixed(1), '#2a2418', 2); }).join('') },
+    crops: { n: 'Wheat field', w: 2, h: 2, g: 'Town & camp', svg: rc(4, 4, 120, 120, '#8a6a3a', 4) + Array.from({ length: 8 }, (_, i) => ln('M10 ' + (12 + i * 15) + 'h108', '#d8b450', 7) + ln('M10 ' + (12 + i * 15) + 'h108', '#c49a3a', 2)).join('') },
+    veggies: { n: 'Vegetable patch', w: 2, h: 1, g: 'Town & camp', svg: rc(4, 6, 120, 52, '#6e4a2a', 4) + [16, 32, 48].map(y => Array.from({ length: 8 }, (_, i) => ci(14 + i * 14, y, 5, (i + y) % 3 ? '#4a8a3a' : '#c0602a')).join('')).join('') },
+    beehive: { n: 'Beehive', w: 1, h: 1, g: 'Town & camp', svg: sh(32, 54, 18, 5) + `<path d="M14 52q0-40 18-40t18 40z" fill="#d8a845" ${O}/>` + ln('M16 40h32M15 30h34M20 21h24', '#a8782a', 2) + `<rect x="28" y="44" width="8" height="8" rx="3" fill="#3a2412"/>` + [[48, 14], [52, 22], [12, 18]].map(([x, y]) => ci(x, y, 2, '#2a2010')).join('') },
+    waysideShrine: { n: 'Wayside shrine', w: 1, h: 1, g: 'Town & camp', svg: sh(32, 56, 18, 5) + rc(16, 24, 32, 30, '#9a978e', 2) + `<path d="M10 26L32 8 54 26z" fill="#7a3a2a" ${O}/>` + rc(26, 32, 12, 16, '#3a3630', 2) + ci(32, 40, 3, '#f2c94c') },
+    totem: { n: 'Totem pole', w: 1, h: 1, g: 'Town & camp', block: true, svg: sh(32, 54, 16, 5) + ci(32, 32, 16, '#8a5a32') + ci(32, 32, 10, '#b84a3a') + ci(28, 29, 2.5, '#1a120c') + ci(36, 29, 2.5, '#1a120c') + ln('M27 37q5 4 10 0', '#1a120c', 2) + `<path d="M12 30l-8-6 10 0zM52 30l8-6-10 0z" fill="#d8a845" ${O}/>` },
+    cookFire: { n: 'Cooking fire', w: 1, h: 1, g: 'Light', light: 5, svg: glow2(32, 32, 26, '#ffb347') + [0, 1, 2, 3, 4].map(i => { const a = i / 5 * 6.28; return ci(32 + Math.cos(a) * 18, 32 + Math.sin(a) * 18, 5, '#8d8a82'); }).join('') + ci(32, 32, 12, '#ff8c2a') + ci(32, 32, 7, '#ffd24a') + ln('M10 10L54 54M54 10L10 54', '#4a2e18', 3) + ci(32, 32, 9, '#2a2a2a') + ci(32, 32, 6, '#6a8a3a') },
+    caveMouth: { n: 'Cave mouth', w: 2, h: 2, g: 'Nature', svg: `<path d="M8 110Q6 40 40 18 64 6 90 18q34 22 30 92z" fill="#7f7c74" ${O}/><path d="M28 112q0-58 36-68 36 10 36 68z" fill="#0c0b0a" stroke="#4a4740" stroke-width="3"/><path d="M40 112q4-30 24-38 20 8 24 38" fill="#1c1a17"/>` },
+    fieldStones: { n: 'Field stones', w: 2, h: 1, g: 'Nature', svg: [[14, 30, 11], [38, 22, 8], [58, 36, 12], [84, 26, 9], [108, 38, 11]].map(([x, y, r]) => sh(x, y + r * .7, r, r * .3) + el(x, y, r, r * .78, '#8d8a82')).join('') },
+    haybales: { n: 'Hay bales', w: 2, h: 1, g: 'Town & camp', svg: [12, 66].map(x => rc(x, 12, 50, 40, '#d8b450', 6) + ln('M' + (x + 4) + ' 24h42M' + (x + 4) + ' 40h42', '#a8822a', 2)).join('') },
+    tentSmall: { n: 'Small tent', w: 1, h: 1, g: 'Town & camp', svg: sh(32, 56, 26, 6) + `<path d="M4 54L32 8 60 54z" fill="#8a7a4a" ${O}/><path d="M32 8v46" stroke="#5e5230" stroke-width="2.5"/><path d="M24 54l8-14 8 14z" fill="#2a2418"/>` },
+    corpse: { n: 'Fallen warrior', w: 1, h: 1, g: 'Dungeon', svg: el(32, 34, 12, 22, '#6a5a4a') + ci(32, 12, 8, '#c8a888') + ln('M22 22L8 36M42 22l14 10', '#6a5a4a', 6) + ln('M48 50L60 58', '#b8b8c0', 3) + `<ellipse cx="38" cy="46" rx="14" ry="6" fill="rgba(120,20,20,.55)"/>` }
+  };
+  Object.assign(P, NEW3);
   root.PROPLIB = P;
   root.propSvg = (inner, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${64 * (w || 1)} ${64 * (h || 1)}">${inner}</svg>`;
 })(typeof window !== 'undefined' ? window : globalThis);
